@@ -109,4 +109,5 @@ State `<let/count=0>` (updates are plain assignments, `count++`); events `onClic
 | Plugin contract | `docs/plugin-design.md` |
 | Pitfall archaeology (dev deadlock, re-walk storm, build OOM) | `docs/spike-notes.md` |
 | Decisions & research | `docs/background.md`, `docs/research/` |
+| Release process (single-package, dist publish, smoke test) | `docs/release.md` |
 | Strapi loader / collection modules design | `docs/strapi-loader-design.md` |
