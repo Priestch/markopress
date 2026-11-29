@@ -5,13 +5,19 @@
 // 索引实例放模块级 cache（static const 的可变内容），不进组件 state：
 // resume 只序列化 UI 态（open/query/results/active），不序列化索引。
 //
+// UI 文案走静态 import（virtual:mp/plugin/search-ui：插件装配期落盘，编译前必存在）
+// ——首帧就要的小件不懒加载。
+//
 // 方案契约 = 槽位 tag：换搜索方案（Pagefind/Algolia…）= 换实现本槽位的另一个
 // 插件包（plugins 数组改一行），主题/生成器零改动。见 docs/plugin-design.md §5.3。
 import type MiniSearch from "minisearch";
 import type { SearchDoc } from "../src/builtins/search-options.ts";
+import type { SearchLabels } from "../src/builtins/search.ts";
+import ui from "virtual:mp/plugin/search-ui";
 
 static const LIMIT = 12;
 static const cache: { engine: MiniSearch<SearchDoc> | null } = { engine: null };
+static const labels: SearchLabels = (ui as { labels: SearchLabels }).labels;
 
 // static = 模块级（跨实例共享），不参与 resume 序列化
 static async function loadEngine(): Promise<MiniSearch<SearchDoc> | null> {
@@ -49,12 +55,29 @@ static function highlight(text: string, terms?: string[]): string[] {
 <let/results=null>
 <let/active=0>
 <let/loading=false>
+// 快捷键徽标：按平台显示 ⌘K / Ctrl K。SSR 没有 navigator——挂载前不渲染（不留错的默认值）
+<let/shortcut="">
 
-// 全局 "/" 快捷键：纯 DOM 派发到按钮（不复用组件 handler——lifecycle 的 this 不跨组件
-// state；click 复用 onClick 的完整打开逻辑）。输入框/文本域/可编辑区内不触发。
+// 全局快捷键（⌘K / Ctrl+K 开合，"/" 打开）：纯 DOM 派发到按钮（不复用组件 handler——
+// lifecycle 的 this 不跨组件 state；click 复用 onClick 的完整开合逻辑）。"/" 在
+// 输入框/文本域/可编辑区内不触发。
 <lifecycle
   onMount() {
+    const platform =
+      (navigator as Navigator & { userAgentData?: { platform: string } }).userAgentData?.platform ??
+      navigator.platform;
+    shortcut = /mac|iphone|ipad/i.test(platform) ? "⌘K" : "Ctrl K";
+
     this.onKeydown = (event: KeyboardEvent) => {
+      // IME 合成期的按键一律不接（缘由见输入框 onKeydown）
+      if (event.isComposing || event.keyCode === 229) return;
+      const cmd = (event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey;
+      if (cmd && event.key.toLowerCase() === "k") {
+        // preventDefault 压掉浏览器自己的 Ctrl+K（聚焦地址栏搜索）
+        event.preventDefault();
+        document.querySelector<HTMLButtonElement>("[data-mp-search-toggle]")?.click();
+        return;
+      }
       const target = event.target as HTMLElement | null;
       const typing =
         target instanceof HTMLInputElement ||
@@ -77,9 +100,13 @@ static function highlight(text: string, terms?: string[]): string[] {
     type="button"
     class="mp-search-toggle"
     data-mp-search-toggle
-    aria-label="搜索文档"
+    aria-label=labels.dialog
     async onClick() {
-      if (open) return;
+      // 开合共用：⌘K / Ctrl+K 派发的也是这次 click（已开则合）
+      if (open) {
+        open = false;
+        return;
+      }
       open = true;
       loading = !cache.engine;
       const engine = await loadEngine();
@@ -88,51 +115,60 @@ static function highlight(text: string, terms?: string[]): string[] {
     }
   >
     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
-    <span class="mp-search-toggle-label">搜索</span>
-    <kbd>/</kbd>
+    <span class="mp-search-toggle-label">${labels.button}</span>
+    <if=shortcut>
+      <kbd>${shortcut}</kbd>
+    </if>
   </button>
 
   <if=open>
     // 遮罩：点击面板外关闭（fixed 全屏垫层，免 document 级监听与清理）
     <div class="mp-search-backdrop" onClick() { open = false }/>
-    <div class="mp-search-panel" role="dialog" aria-label="搜索文档">
-      <input/inputEl
-        class="mp-search-input"
-        type="text"
-        placeholder="搜索文档…"
-        aria-label="搜索文档"
-        autocomplete="off"
-        spellcheck="false"
-        onInput(event) {
-          query = (event.target as HTMLInputElement).value;
-          const q = query.trim();
-          if (!cache.engine || !q) {
-            results = null;
-            return;
+    <div class="mp-search-panel" role="dialog" aria-label=labels.dialog>
+      <div class="mp-search-input-row">
+        <input/inputEl
+          class="mp-search-input"
+          type="text"
+          placeholder=labels.placeholder
+          aria-label=labels.dialog
+          autocomplete="off"
+          spellcheck="false"
+          onInput(event) {
+            query = (event.target as HTMLInputElement).value;
+            const q = query.trim();
+            if (!cache.engine || !q) {
+              results = null;
+              return;
+            }
+            results = cache.engine.search(q, { limit: LIMIT });
+            active = 0;
           }
-          results = cache.engine.search(q, { limit: LIMIT });
-          active = 0;
-        }
-        onKeydown(event) {
-          if (event.key === "ArrowDown" && results) {
-            event.preventDefault();
-            active = Math.min(active + 1, results.length - 1);
-          } else if (event.key === "ArrowUp" && results) {
-            event.preventDefault();
-            active = Math.max(active - 1, 0);
-          } else if (event.key === "Enter" && results) {
-            const hit = results[active];
-            if (hit) location.assign(hit.url);
-          } else if (event.key === "Escape") {
-            open = false;
+          onKeydown(event) {
+            // IME 合成期的按键一律不接——否则 Safari 里回车提交候选词 = 直接跳第一条、
+            // Esc 取消候选词 = 关面板。Safari 全程派发真实 key，且提交那次 Enter 的
+            // keydown 在 compositionend 之后（isComposing 已是 false），只剩 keyCode 229 可辨
+            if (event.isComposing || event.keyCode === 229) return;
+            if (event.key === "ArrowDown" && results) {
+              event.preventDefault();
+              active = Math.min(active + 1, results.length - 1);
+            } else if (event.key === "ArrowUp" && results) {
+              event.preventDefault();
+              active = Math.max(active - 1, 0);
+            } else if (event.key === "Enter" && results) {
+              const hit = results[active];
+              if (hit) location.assign(hit.url);
+            } else if (event.key === "Escape") {
+              open = false;
+            }
           }
-        }
-      />
+        />
+        <kbd class="mp-search-kbd">Esc</kbd>
+      </div>
       <if=loading>
-        <div class="mp-search-status">索引加载中…</div>
+        <div class="mp-search-status">${labels.loading}</div>
       </if>
       <if=!loading && !cache.engine>
-        <div class="mp-search-status">索引尚未就绪，请稍后重试</div>
+        <div class="mp-search-status">${labels.unavailable}</div>
       </if>
       <if=results !== null && !loading>
         <if=results.length>
@@ -154,6 +190,10 @@ static function highlight(text: string, terms?: string[]): string[] {
                   </div>
                   <if=result.heading>
                     <div class="mp-search-result-heading">
+                      // 面包屑：h3 节带所在 h2（path），h2 节与引言不画
+                      <for|title| of=result.path>
+                        <span>${title}</span><span class="mp-search-result-sep"> › </span>
+                      </for>
                       <for|part, j| of=highlight(result.heading, result.terms)>
                         <if=j % 2>
                           <mark>${part}</mark>
@@ -170,7 +210,7 @@ static function highlight(text: string, terms?: string[]): string[] {
           </ul>
         </if>
         <else>
-          <div class="mp-search-status">没有匹配「${query.trim()}」的结果</div>
+          <div class="mp-search-status">${labels.empty.replace("{query}", query.trim())}</div>
         </else>
       </if>
     </div>
@@ -195,7 +235,8 @@ static function highlight(text: string, terms?: string[]): string[] {
     font-family: inherit;
   }
   .mp-search-toggle:hover { color: var(--mp-fg); border-color: var(--mp-accent); }
-  .mp-search-toggle kbd {
+  .mp-search-toggle kbd,
+  .mp-search-kbd {
     font-family: var(--mp-font-mono);
     font-size: 11px;
     border: 1px solid var(--mp-border);
@@ -204,7 +245,10 @@ static function highlight(text: string, terms?: string[]): string[] {
     background: var(--mp-bg);
   }
   @media (max-width: 600px) {
-    .mp-search-toggle-label { display: none; }
+    /* 触屏窄屏：没有键盘，文字与快捷键徽标都不画 */
+    .mp-search-toggle-label,
+    .mp-search-toggle kbd,
+    .mp-search-kbd { display: none; }
   }
 
   .mp-search-backdrop { position: fixed; inset: 0; z-index: 40; }
@@ -220,11 +264,12 @@ static function highlight(text: string, terms?: string[]): string[] {
     z-index: 41;
     overflow: hidden;
   }
+  .mp-search-input-row { display: flex; align-items: center; border-bottom: 1px solid var(--mp-border); }
   .mp-search-input {
     width: 100%;
+    min-width: 0;
     box-sizing: border-box;
     border: none;
-    border-bottom: 1px solid var(--mp-border);
     padding: 12px 14px;
     font-size: 15px;
     font-family: inherit;
@@ -233,6 +278,7 @@ static function highlight(text: string, terms?: string[]): string[] {
     outline: none;
   }
   .mp-search-input::placeholder { color: var(--mp-fg-muted); }
+  .mp-search-kbd { margin-right: 12px; color: var(--mp-fg-muted); flex-shrink: 0; pointer-events: none; }
 
   .mp-search-results { list-style: none; margin: 0; padding: 4px; max-height: 60vh; overflow-y: auto; }
   .mp-search-result a {
@@ -252,5 +298,6 @@ static function highlight(text: string, terms?: string[]): string[] {
     padding: 0;
   }
   .mp-search-result-heading { font-size: 12px; color: var(--mp-fg-muted); margin-top: 2px; }
+  .mp-search-result-sep { opacity: 0.6; }
   .mp-search-status { padding: 16px 14px; font-size: 13px; color: var(--mp-fg-muted); }
 </style>

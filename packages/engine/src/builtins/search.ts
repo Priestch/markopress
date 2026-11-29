@@ -17,7 +17,51 @@ export interface SearchOptions {
   collections?: string[];
   /** entry.data 里当作页面标题的字段名；默认 "title" */
   titleField?: string;
+  /**
+   * UI 文案语言（BCP-47，按主子标签命中内置词典："en-US" → en 词典）；缺省 zh。
+   * 内置词典见 SEARCH_LABEL_PACKS；没有词典的语言回落中文并给一条警告——用 labels 补差
+   */
+  lang?: string;
+  /** 逐键覆盖（叠加在 lang 选中的词典之上）；`empty` 里的 `{query}` 占位符替换为当前查询 */
+  labels?: Partial<SearchLabels>;
 }
+
+/** <mp-search> 的 UI 文案面；`empty` 里的 `{query}` 占位符替换为当前查询 */
+export interface SearchLabels {
+  /** 触发按钮的可见文字 */
+  button: string;
+  /** 触发按钮与弹层的无障碍名称（aria-label） */
+  dialog: string;
+  placeholder: string;
+  /** 索引首次加载中 */
+  loading: string;
+  /** 索引尚未产出（dev 冷启动） */
+  unavailable: string;
+  empty: string;
+}
+
+/** 内置 UI 文案词典（键 = BCP-47 主子标签，小写）；加语言 = 加一个键 */
+export const SEARCH_LABEL_PACKS: Record<string, SearchLabels> = {
+  zh: {
+    button: "搜索",
+    dialog: "搜索文档",
+    placeholder: "搜索文档…",
+    loading: "索引加载中…",
+    unavailable: "索引尚未就绪，请稍后重试",
+    empty: "没有匹配「{query}」的结果",
+  },
+  en: {
+    button: "Search",
+    dialog: "Search documentation",
+    placeholder: "Search documentation…",
+    loading: "Loading index…",
+    unavailable: "Search is not ready yet, try again shortly",
+    empty: 'No results for "{query}"',
+  },
+};
+
+/** UI 文案静态数据模块的名字（plugin-data/<name>.js → virtual:mp/plugin/<name>） */
+export const SEARCH_UI_MODULE = "search-ui";
 
 // 与 markopress 的 MarkoPressPlugin / PluginCtx / ContentChange 结构兼容的最小面
 // （同 rss：不 import app 类型——插件包不反向依赖 app 的 scripts/）。
@@ -67,7 +111,8 @@ const SECTION_RE = /<h([23])[^>]*?\bid="([^"]+)"[^>]*>([\s\S]*?)<\/h\1>/g;
 
 /**
  * 单页渲染 html → 节文档数组（纯函数，单测覆盖）。首个标题前的引言自成一节
- * （heading 空）；无 h2/h3 时整页一节。空节（纯空白文本）丢弃。
+ * （heading 空）；无 h2/h3 时整页一节。空节（纯空白文本）丢弃。h3 节的 path
+ * = [所在 h2 的标题]（面包屑）；h2 节与引言的 path 为空。
  */
 export function buildSearchDocs(
   html: string,
@@ -77,6 +122,8 @@ export function buildSearchDocs(
   const docs: SearchDoc[] = [];
   let slug = "";
   let heading = "";
+  let h2 = "";
+  let path: string[] = [];
   let start = 0;
   const push = (end: number) => {
     const text = htmlToText(html.slice(start, end));
@@ -86,6 +133,7 @@ export function buildSearchDocs(
         url: slug ? `${page.url}#${slug}` : page.url,
         title: page.title,
         heading,
+        path,
         text,
       });
     }
@@ -95,6 +143,12 @@ export function buildSearchDocs(
     start = (match.index ?? 0) + match[0].length; // 节文本从标题之后开始（标题入 heading 字段）
     slug = match[2];
     heading = htmlToText(match[3]);
+    if (match[1] === "2") {
+      h2 = heading;
+      path = [];
+    } else {
+      path = h2 ? [h2] : []; // h2 之前出现的 h3 没有祖先
+    }
   }
   push(html.length);
   return docs;
@@ -102,6 +156,15 @@ export function buildSearchDocs(
 
 export function search(options: SearchOptions = {}) {
   const titleField = options.titleField ?? "title";
+  // 文案 = lang 选中的内置词典 + labels 逐键覆盖（装配期定死 → staticData）
+  const primary = options.lang?.split("-")[0].toLowerCase();
+  const pack = SEARCH_LABEL_PACKS[primary ?? "zh"] ?? SEARCH_LABEL_PACKS.zh;
+  if (primary !== undefined && primary !== "zh" && pack === SEARCH_LABEL_PACKS.zh) {
+    console.warn(
+      `[markopress] search: 内置 UI 文案没有 "${options.lang}" 的词典，回落中文——其余语言用 labels 逐键自定义`,
+    );
+  }
+  const labels: SearchLabels = { ...pack, ...options.labels };
   let index: MiniSearch<SearchDoc> | undefined;
   /** pageKey（collection/id）→ 该页节文档 id 列表（增量轮 discard 用） */
   let sectionsOf = new Map<string, string[]>();
@@ -109,6 +172,11 @@ export function search(options: SearchOptions = {}) {
   return {
     name: "search",
     slots: ["mp-search"],
+    // UI 文案是配置的纯函数：装配期落盘（编译前必存在），<mp-search> 静态 import；
+    // 索引依赖内容，只能走 contentSynced 的 setData（懒加载）
+    staticData: {
+      [SEARCH_UI_MODULE]: { labels },
+    },
 
     async contentSynced(ctx: SearchCtx, changed?: SearchContentChange): Promise<void> {
       const names = new Set(options.collections ?? Object.keys(ctx.config.collections));

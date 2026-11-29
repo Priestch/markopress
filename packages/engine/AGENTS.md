@@ -8,14 +8,20 @@
 ## 职责地图（root 只做编排）
 
 - `src/content.ts`：ensureSynced 单例（装载 store/meta → sync → typegen → 插件注册/通知）
-- `src/plugins.ts`：MarkoPressConfig 类型 + 插件机制（setData / routes / slots / contentSynced / pageData / transformBody）
+- `src/plugins.ts`：MarkoPressConfig 类型 + 插件机制（setData / staticData / routes / slots / contentSynced / pageData / transformBody）
 - `src/gen-routes.ts` + `user-pages.ts`：三源路由表（store 投影 + app 根 pages/ 用户页 + 插件 handler；三源 URL 撞车 gen 期 fail fast）+ sidebar 派生（并入 site.json）
 - `src/markopress-plugin.ts`（Vite）/ `src/rspack-*.ts`（Rspack 双胞胎）：虚拟模块解析 + watcher 失效 + build
 - `src/content-modules.ts`：虚拟模块源码唯一来源（两后端共用，别在一侧另写）
 - `src/ssg.ts`：config.ssg.urls → adapter-static Options.urls（参数路由枚举）
 - `src/builtins/`：rss / sitemap / search（与第三方 markopress-plugin-* 同形）
 - `tags/`：`<mp-image>` 两条路——服务端数据驱动（server import + await）与
-  编译期字面量 transform（tag transform → `virtual:mp/image/…`，详见 images 设计文档）
+  编译期字面量 transform（tag transform → `virtual:mp/image/…`，详见 images 设计文档）；
+  `<mp-search>` 的输入法纪律：**键盘 handler 第一行必须是
+  `if (event.isComposing || event.keyCode === 229) return;`**（Safari 全程派发真实 key，
+  且提交候选词那次 Enter 的 keydown 在 compositionend 之后——isComposing 已是 false，
+  只剩 keyCode 可辨；不加则「回车提交候选词 = 直接跳第一条」），新增键盘处理照抄
+- 插件给 UI tag 的首帧数据走 `staticData`（装配期落盘，编译前必存在 ⇒ tag 可静态 import）；
+  `setData` 的产物依赖内容，dev 下走后台链，**只能动态 import**（`docs/plugin-design.md` §3）
 
 ## mp-* 命名空间治理（装配期 validateNamespace，fail fast）
 

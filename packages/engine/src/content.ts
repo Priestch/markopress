@@ -273,6 +273,13 @@ async function setup(): Promise<SyncedContent> {
   const renderer = createMarkdownRenderer(pressConfig.markdown);
   const theme = resolveTheme(pressConfig);
   validateNamespace(pressConfig.plugins, theme, COMPONENTS_DIR);
+  // 插件静态数据落盘（write-if-changed）：装配期一次，先于任何编译——插件 UI tag
+  // 静态 import 这些模块，文件必须已存在（setData 的产物担不了：dev 下走后台链）
+  for (const plugin of pressConfig.plugins) {
+    for (const [name, value] of Object.entries(plugin.staticData ?? {})) {
+      await writePluginData(name, value);
+    }
+  }
   const pluginCtx: PluginCtx = {
     store,
     config,

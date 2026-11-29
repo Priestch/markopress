@@ -44,6 +44,29 @@ describe("buildSearchDocs", () => {
     expect(docs[2]).toMatchObject({ heading: "用 pnpm", text: "pnpm install" });
   });
 
+  it("records the enclosing h2 as the breadcrumb path of h3 sections", () => {
+    const html = [
+      '<h3 id="orphan">孤儿小节</h3>', // h2 之前：没有祖先
+      "<p>a</p>",
+      '<h2 id="top">上位节</h2>',
+      "<p>b</p>",
+      '<h3 id="child-a">子节甲</h3>',
+      "<p>c</p>",
+      '<h3 id="child-b">子节乙</h3>',
+      "<p>d</p>",
+      '<h2 id="next">下一节</h2>',
+      "<p>e</p>",
+    ].join("");
+    const docs = buildSearchDocs(html, page);
+    expect(docs.map((d) => [d.heading, d.path])).toEqual([
+      ["孤儿小节", []],
+      ["上位节", []],
+      ["子节甲", ["上位节"]],
+      ["子节乙", ["上位节"]],
+      ["下一节", []],
+    ]);
+  });
+
   it("whole page is one doc when no h2/h3", () => {
     const docs = buildSearchDocs("<p>只有一段</p>", page);
     expect(docs).toHaveLength(1);
@@ -84,6 +107,20 @@ describe("MiniSearch roundtrip (server build → browser loadJSON)", () => {
     const cjk = client.search("主题");
     expect(cjk.length).toBeGreaterThan(0);
     expect(cjk[0].heading).toBe("主题配置");
+  });
+
+  it("keeps the breadcrumb path on stored results after loadJSON", () => {
+    const docs = buildSearchDocs('<h2 id="a">安装</h2><p>x</p><h3 id="b">pnpm</h3><p>pnpm install</p>', {
+      collection: "docs",
+      id: "start",
+      title: "起步",
+      url: "/start",
+    });
+    const server = new MiniSearch<SearchDoc>(SEARCH_OPTIONS);
+    server.addAll(docs);
+    const client = MiniSearch.loadJSON<SearchDoc>(JSON.stringify(server.toJSON()), SEARCH_OPTIONS);
+    const hit = client.search("pnpm install")[0];
+    expect(hit).toMatchObject({ id: "docs/start#b", heading: "pnpm", path: ["安装"] });
   });
 
   it("tokenize keeps latin words whole and CJK per character", () => {
@@ -148,5 +185,25 @@ describe("search() plugin", () => {
     const payload = written[1].value as { index: ReturnType<MiniSearch<SearchDoc>["toJSON"]> };
     const client = MiniSearch.loadJSON<SearchDoc>(JSON.stringify(payload.index), SEARCH_OPTIONS);
     expect(client.search("brand")[0]?.title).toBe("Alpha");
+  });
+
+  it("UI labels ship as static data: zh default, lang picks a pack, labels override per key", () => {
+    const labelsOf = (options?: Parameters<typeof search>[0]) =>
+      (search(options).staticData?.["search-ui"] as { labels: Record<string, string> }).labels;
+    const zh = labelsOf();
+    expect(zh.button).toBe("搜索");
+    expect(zh.empty).toContain("{query}");
+
+    // lang 按主子标签命中内置词典（BCP-47："en-US" → en）
+    expect(labelsOf({ lang: "en" }).button).toBe("Search");
+    expect(labelsOf({ lang: "en-US" }).empty).toBe('No results for "{query}"');
+    expect(labelsOf({ lang: "zh-Hant" }).button).toBe("搜索");
+
+    // 无词典的语言回落中文（装配期另有警告）；labels 在词典之上逐键覆盖
+    expect(labelsOf({ lang: "ja" })).toEqual(zh);
+    expect(labelsOf({ lang: "en", labels: { empty: "Nothing found" } })).toMatchObject({
+      button: "Search",
+      empty: "Nothing found",
+    });
   });
 });

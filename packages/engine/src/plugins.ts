@@ -71,6 +71,15 @@ export interface MarkoPressPlugin {
    */
   slots?: Array<string>;
 
+  /**
+   * 装配期静态数据模块（纯声明；键 = 模块名，值 = default export）：装配时落盘
+   * plugin-data/<name>.js，编译前必存在——本包的 UI tag 可**静态** import
+   * `virtual:mp/plugin/<name>`。与 setData 的分工：setData 产出依赖内容，dev 下走
+   * contentSynced 后台链，编译时可能尚未落盘，只能动态 import（索引这类大件正合适）；
+   * 首帧就要的小件（UI 文案等配置）走这里。
+   */
+  staticData?: Record<string, unknown>;
+
   // —— 读路径（store 就绪后；dev 后台执行，不阻塞 ready）——
   contentSynced?(ctx: PluginCtx, changed?: ContentChange): Promise<void>;
 
