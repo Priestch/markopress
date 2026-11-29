@@ -255,9 +255,12 @@ chatdoc 主站 guide 迁移牵出：loader 的 data 映射写死 pdflux-changelo
 | G1 | 撤掉插件后 `plugin-data/` 不清理 | `writePluginData` 只写不删（是 D1「静默上旧数据」的前提）；改为首行 owner 标记 + generateRoutes 末尾差集清理（无标记老文件也删） | 已修 |
 | H1 | 两处文档对 taglib 发现机制描述相反 | 探测只认模板就近 package 的 deps/peer/dev，不跨包；已统一 5 处错误说法（AGENTS-themes.md / background.md ×2 / plugin-design.md / gen-routes.ts），以「内置主题在 engine 包内直接可见、外部主题须自行声明依赖或显式 import」为准 | 已修 |
 
-清单外、同批发现（发布面，建议优先于 C1–H1）：npm `markopress@0.3.0` 的
+清单外、同批发现（发布面，**已修——`6c96973` 并入本批 PR**）：npm `markopress@0.3.0` 的
 `tags/mp-search.marko` 动态 import `../src/builtins/search-options.ts`、
 `tags/mp-image.marko` server import `../src/images.ts`，而发布包 `files` 不含 `src`
 （tarball 已确认）。发布形态下搜索面板永远「索引尚未就绪」（build 绿——rspack 把解析
 失败的动态 import 换成抛错桩，被 `loadEngine` 的 catch 吃掉）；动态 src 的 `<mp-image>`
 直接 Module not found。`docs/release.md` 的冒烟配置不带插件/图片，测不出。
+修法 = tags 经 `virtual:mp/engine/<rel>` 前缀引用引擎模块，`engineFile()`（src/paths.ts）
+按运行形态解析（workspace = src/*.ts，npm = dist/*.js），双后端各自解析该前缀；
+守护测试 `tests/engine-modules.test.ts`（模拟安装形态打包 + 死桩 grep）。

@@ -27,6 +27,7 @@ import { ensureSynced } from "./content.ts";
 import { generateRoutes } from "./gen-routes.ts";
 import { PLUGIN_DATA_DIR, PLUGIN_VIRTUAL_PREFIX } from "./plugins.ts";
 import { IMAGE_MODULE_PREFIX } from "./image-modules.ts";
+import { ENGINE_MODULE_PREFIX, engineFile } from "./paths.ts";
 
 /**
  * marko 全家单实例钉扎（resolve.alias）。link: 消费（引擎未发 npm 时的直连形态）
@@ -82,8 +83,10 @@ export function mpRspack() {
             params.normalModuleFactory.hooks.beforeResolve.tap("MarkoPressImages", (resource: { request: string }) => {
               if (!resource.request.startsWith(IMAGE_MODULE_PREFIX)) return;
               const props = resource.request.slice(IMAGE_MODULE_PREFIX.length);
+              // loader 是逐字节拷进 dist/ 的 .cjs（两种形态同名）；管线是 tsc 产物，
+              // 按 engineFile 补扩展名（字符串路径 tsc 不改写）
               const loader = fileURLToPath(new URL("./image-module-loader.cjs", import.meta.url));
-              const pipeline = fileURLToPath(new URL("./image-modules.ts", import.meta.url));
+              const pipeline = engineFile("image-modules");
               resource.request = `!!${loader}!${pipeline}?${props}`;
             });
           });
@@ -96,9 +99,10 @@ export function mpRspack() {
         // virtual:mp/meta/<c>/<id> → vmeta/<c>/<id>.js（per-entry 元数据，client-safe——
         //   集合模块聚合面，html 正文只住 vcontent 的 SSR 渲染链）；
         // virtual:mp/segment/<c>/<id>/<n> → vseg/<c>/<id>/<n>.marko（真实 .marko 进编译图）；
-        // virtual:mp/plugin/<name> → plugin-data/<name>.js（真实文件 ⇒ 原生 watcher 失效）
+        // virtual:mp/plugin/<name> → plugin-data/<name>.js（真实文件 ⇒ 原生 watcher 失效）；
+        // virtual:mp/engine/<rel> → 引擎自身模块 src/<rel>.ts | dist/<rel>.js（tags/ 的 import）
         new RegExp(
-          `^(?:${VIRTUAL_PREFIX}|${COLLECTION_PREFIX}|${COLLECTION_CONTENT_PREFIX}|${META_PREFIX}|${PLUGIN_VIRTUAL_PREFIX}|${SEGMENT_PREFIX})`,
+          `^(?:${VIRTUAL_PREFIX}|${COLLECTION_PREFIX}|${COLLECTION_CONTENT_PREFIX}|${META_PREFIX}|${PLUGIN_VIRTUAL_PREFIX}|${SEGMENT_PREFIX}|${ENGINE_MODULE_PREFIX})`,
         ),
         (resource: { request: string }) => {
           // request 形如前缀+rest（无扩展名）→ 直接拼完整绝对路径，绕开 resolve extensions 歧义
@@ -117,6 +121,9 @@ export function mpRspack() {
           } else if (resource.request.startsWith(SEGMENT_PREFIX)) {
             const rest = resource.request.slice(SEGMENT_PREFIX.length);
             resource.request = path.join(VSEG_DIR, `${rest}.marko`);
+          } else if (resource.request.startsWith(ENGINE_MODULE_PREFIX)) {
+            const rel = resource.request.slice(ENGINE_MODULE_PREFIX.length);
+            resource.request = engineFile(rel);
           } else {
             const name = resource.request.slice(PLUGIN_VIRTUAL_PREFIX.length);
             resource.request = path.join(PLUGIN_DATA_DIR, `${name}.js`);

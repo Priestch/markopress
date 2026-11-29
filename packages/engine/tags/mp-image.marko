@@ -12,7 +12,11 @@
 //     流结束，最终 HTML 即产物（无占位残渣、无替换脚本）；dev 首渲染阻塞一次，
 //     resolveCache + 磁盘变体让后续即时
 //   - `<@catch>`：dev 期解析失败可视化（build 期错误直接炸构建，不走这里）
-server import { resolveImageTagHtml } from "../src/images.ts"
+//
+// 引擎说明符而非 ../src 相对路径：本文件原样进 npm 包，那里只有 dist/（见 paths.ts engineFile）。
+// 只能这样具名 server import：浏览器编译把它换成裸声明（undefined），模块顶层一旦解引用
+// （如 `const x = images.x`）页面加载即抛
+server import { resolveImageTagHtml } from "virtual:mp/engine/images"
 
 <try>
   <await|html|=resolveImageTagHtml(input)>

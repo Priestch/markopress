@@ -25,6 +25,14 @@
   `if (event.isComposing || event.keyCode === 229) return;`**（Safari 全程派发真实 key，
   且提交候选词那次 Enter 的 keydown 在 compositionend 之后——isComposing 已是 false，
   只剩 keyCode 可辨；不加则「回车提交候选词 = 直接跳第一条」），新增键盘处理照抄
+- **tags/ 原样进 npm 包、不经 tsc**：运行期 import 不得写 `../src/*.ts`——workspace 能解析，
+  npm 包里 src/ 不存在；解析失败本是构建错误，但 try/catch 里的动态 import 会被 Rspack
+  降级成 warning（构建照过），运行期才抛 MODULE_NOT_FOUND（0.2.0/0.3.0 的 `<mp-search>`
+  即此）。引用引擎模块一律走 `virtual:mp/engine/<rel>`（`src/paths.ts` 的 `engineFile`
+  按运行形态补 .ts/.js，两个后端各接一处）；`src/` 里 `new URL("./x.ts", import.meta.url)`
+  这类字符串路径 tsc 同样不改写，也用 `engineFile`。回归测试 `tests/engine-modules.test.ts`
+  （模拟「只有 tags/、没有 src/」的安装布局并断言构建零 warning；dist 形态的分支在引擎
+  构建后生效——release 脚本先 build 后 test，正好覆盖）
 - 插件给 UI tag 的首帧数据走 `staticData`（装配期落盘，编译前必存在 ⇒ tag 可静态 import）；
   `setData` 的产物依赖内容，dev 下走后台链，**只能动态 import**（`docs/plugin-design.md` §3）
 

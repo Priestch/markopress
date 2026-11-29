@@ -28,7 +28,7 @@ import { isImageFile } from "./images.ts";
 import { assetOwners } from "./images-owners.ts";
 import { IMAGE_MODULE_PREFIX, renderImageModule } from "./image-modules.ts";
 import { generateRoutes } from "./gen-routes.ts";
-import { PAGES_DIR } from "./paths.ts";
+import { ENGINE_MODULE_PREFIX, PAGES_DIR, engineFile } from "./paths.ts";
 import { SEGMENT_PREFIX, VSEG_DIR } from "./segments.ts";
 import { outermostDirs } from "./watch-dirs.ts";
 import {
@@ -150,6 +150,10 @@ export function markopressPlugin(): Plugin {
       // 与 nav.json 同款路径，无需自管 load/失效）
       if (id.startsWith(PLUGIN_VIRTUAL_PREFIX)) {
         return resolve(PLUGIN_DATA_DIR, `${id.slice(PLUGIN_VIRTUAL_PREFIX.length)}.js`);
+      }
+      // 引擎自身模块（tags/ 的 import）：按运行形态落到 src/*.ts 或 dist/*.js
+      if (id.startsWith(ENGINE_MODULE_PREFIX)) {
+        return engineFile(id.slice(ENGINE_MODULE_PREFIX.length));
       }
       // 插件产出路由（docs/plugin-design.md §8 修复 2）：rolldown 对 routes 目录内
       // +handler.* 的（%2E 转义）相对导入解析失败（页面能过是因为 .marko 走 @marko/vite
