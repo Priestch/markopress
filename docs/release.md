@@ -1,42 +1,61 @@
-# 发布流程（v0.1.0 起生效）
+# 发布流程（changesets + CI，v0.3.0 起生效）
 
 发布面 = **单包 `markopress`**（packages/engine；主题内置不分发，见 AGENTS-themes.md 的 D5 修订）。
+发布由 changesets 驱动（`.github/workflows/release.yml`，markopack 同款流程），**本地永远不跑
+`changeset publish`**——npm 凭据只在 CI。
 
 ## 形态前提
 
 - workspace 内消费 `src/*.ts`（零构建开发循环）；npm 包经 `publishConfig` 指向 `dist/`
-  ——`prepack` 自动 tsc 编译 + 拷贝 `image-module-loader.cjs`，**发版前无需手动构建**
+  ——`prepack` 自动 tsc 编译 + 拷贝 `image-module-loader.cjs`
 - TS 源码直发 npm 不可行：Node 拒绝对 node_modules 内的 .ts 做类型剥离
   （v24 实测 `ERR_UNSUPPORTED_NODE_MODULES_TYPE_STRIPPING`），发布必须走 dist
 - exports 已放行 `./themes/*`、`./tags/*`——Marko 编译器会把 node_modules 内的相对
   import 改写成裸说明符，子路径不通会炸（只在真实安装可观测，workspace 测不出）
+- 根私有包名是 `markopress-workspace`（**不得**改回 `markopress`——与发布包同名会让
+  changesets 的 `"markopress": minor` 指错目标）
 
 ## 版本语义（0.x 阶段）
 
 - 0.x 的 **minor 即破坏性升级窗口**（semver 约定），patch = 纯修复
-- 版本号只改 `packages/engine/package.json` 的 `version`（root 与 site 是 private）
-- 无 CHANGELOG 文件——GitHub Release notes 即版本日志
+- 版本号与 `CHANGELOG.md` 由 `changeset version` 维护（Version PR 里自动产出）；
+  tag 格式 `markopress@X.Y.Z`（changesets 固定格式；0.2.x 前的 `vX.Y.Z` 手打 tag 保留作历史）
+- GitHub Release 不再维护——CHANGELOG.md 即版本日志（双语 Release notes 实践随本次
+  迁移废弃，changeset 描述用英文，与提交纪律一致）
 
-## 常规发版步骤（每个版本）
+## 日常流程
 
-```sh
-# ① gate：全绿才继续（改了主题/管线/包形态时，加做真装冒烟，见下）
-pnpm build && pnpm --filter markopress test
-
-# ② bump packages/engine/package.json 的 version，然后
-git commit -am "chore(release): markopress@X.Y.Z"
-
-# ③ tag + push
-git tag vX.Y.Z && git push origin main --tags
-
-# ④ GitHub Release（双语 notes 模板见下；无 gh CLI 就网页创建，选已推的 tag）
-
-# ⑤ 发包（prepack 自动构建 dist）
-pnpm --filter markopress publish
-
-# ⑥ 验证上架
-npm view markopress@X.Y.Z version
 ```
+user-visible 变更的 PR/commit 附带 .changeset/<slug>.md
+  （frontmatter `"markopress": patch|minor` + 一段面向使用者的英文描述）
+→ push main：ci.yml 跑 gate（docs-site build + 引擎测试）；
+  release.yml 发现 pending changesets → changeset version（bump + CHANGELOG）
+  → 开/更新 "chore: release packages" PR（分支 changeset-release/main）
+→ 合并该 PR → 下一次 push main 无 pending → publish 路径：
+  pnpm run release = pnpm run build && pnpm run test && changeset publish
+  （gate 在发布前再跑一遍，红 = 发布中止）→ CI 发包 + 打 tag 推远端
+→ 验证：npm view markopress@X.Y.Z version
+```
+
+要点：
+
+- **无 changeset 的 user-visible 变更会静默进下一个版本**——没有拦截，靠纪律
+- gate 双保险：ci.yml 每次 push/PR 都跑；release script 在 `changeset publish` 前
+  重跑一遍（Version PR 合并即发布，最后一道闸在发布路径内）
+- release.yml 用 Node 24（trusted publishing 需要 npm ≥ 11.5，node 22 只带 npm 10.x）；
+  ci.yml 用 Node 22（与 engines ≥ 22.18 一致）
+- Preconditions（不满足则 workflow 在 changesets/action 之前就红）：
+  `pnpm install --frozen-lockfile`（pnpm 12）必须过——package.json 变更连同
+  pnpm 12 重新生成的 lockfile 一起提交；带 install 脚本的依赖必须在
+  `pnpm-workspace.yaml` `allowBuilds` 内
+
+## npm trusted publisher（一次性，已配则跳过）
+
+workflow 走 OIDC trusted publishing（`id-token: write`，无 NPM_TOKEN）。npm 侧配置：
+npmjs.com → markopress 包 → Settings → Trusted Publisher，绑定
+repository `Priestch/markopress` + workflow `.github/workflows/release.yml` + 环境
+`github-actions`。若改用 token 方案：secrets 加 `NPM_TOKEN`，release.yml 的 env 里
+补 `NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}`。
 
 ## 真装冒烟（包形态/主题/exports 变更时必做）
 
@@ -50,25 +69,10 @@ npm i /tmp/markopress-X.Y.Z.tgz zod
 npx markopress build   # 产出 dist/server/public 即通过
 ```
 
-v0.1.0 的既定验收链：`pnpm build` + 186 测试 + preview + blog 路径 + 真装冒烟
-（build + dev 200 + options.css link 进 SSR html）。
+## 历史存档
 
-## Release notes 模板（双语，沿用 v0.1.0 形态）
-
-```
-**EN** — <一句话版本主题>。
-
-- <特性/修复 bullet（面向使用者，不含内部重构细节）>
-- Requires Node ≥ 22.18
-
-**BREAKING vs X.Y.Z** — <破坏面一句话>（仅破坏版写）
-
-**中文** — <同上中文>。
-```
-
-## v0.1.0 一次性动作存档（2026-11-20/21）
-
-- 旧 0.0.x 历史归档为远端 `legacy/v0` 分支；main force-push 到重写历史（b6ad795）
-- 旧 tag（markopress-v0.0.x 系列 + v0.0.24）保留作 0.0.x 考古
-- MIT LICENSE、双语 README（根 + engine）、AGENTS-themes.md 契约文档随 b6ad795 入库
-- npm 上 `markopress` 已有本人 0.0.x，0.1.0 为合法跨越（breaking）
+- v0.1.0 一次性动作（2026-11-20/21）：旧 0.0.x 历史归档为远端 `legacy/v0` 分支；main
+  force-push 到重写历史（b6ad795）；旧 tag（markopress-v0.0.x 系列 + v0.0.24）保留作
+  0.0.x 考古；MIT LICENSE、双语 README（根 + engine）、AGENTS-themes.md 随 b6ad795 入库
+- v0.1.0–v0.2.0 为手动发布时代（手改 version / 手 tag `vX.Y.Z` / 手建双语 GitHub
+  Release / 本地 publish），2026-11-29 迁移到 changesets + CI（本次）

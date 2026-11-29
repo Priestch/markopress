@@ -1,5 +1,5 @@
 {
-  "name": "markopress",
+  "name": "markopress-workspace",
   "version": "0.0.0",
   "private": true,
   "type": "module",
@@ -13,6 +13,11 @@
     "dev:perf": "pnpm --filter @markopress/site dev:perf",
     "build:perf": "pnpm --filter @markopress/site build:perf",
     "gen": "pnpm --filter @markopress/site gen",
-    "test": "pnpm -r --filter './packages/*' test"
+    "test": "pnpm -r --filter './packages/*' test",
+    "version": "changeset version",
+    "release": "pnpm run build && pnpm run test && changeset publish"
+  },
+  "devDependencies": {
+    "@changesets/cli": "^2.31.1"
   }
 }
