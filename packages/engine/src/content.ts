@@ -49,6 +49,7 @@ import {
   normalizeImagesConfig,
   type ImagesSettings,
   writePluginData,
+  pluginCtxFor,
 } from "./plugins.ts";
 
 export { ROOT };
@@ -307,7 +308,7 @@ async function setup(): Promise<SyncedContent> {
   // 静态 import 这些模块，文件必须已存在（setData 的产物担不了：dev 下走后台链）
   for (const plugin of pressConfig.plugins) {
     for (const [name, value] of Object.entries(plugin.staticData ?? {})) {
-      await writePluginData(name, value);
+      await writePluginData(name, value, plugin.name);
     }
   }
   const pluginCtx: PluginCtx = {
@@ -324,7 +325,9 @@ async function setup(): Promise<SyncedContent> {
       if (route === false) return null;
       return routeFor(routeIdFor(route?.prefix, id));
     },
-    setData: (name, value) => writePluginData(name, value).then(() => {}),
+    // 兜底 ctx（无插件归属）：插件钩子走 pluginCtxFor 注入 owner；pageData/transformBody
+    // 的 ctx 在 content-modules.ts 侧同样按插件包裹。直接调到这里的 setData = 归属未知。
+    setData: (name, value) => writePluginData(name, value, "unknown").then(() => {}),
     i18n,
   };
   // 全量 contentSynced：后台链（同插件串行；dev 失败逐插件日志降级——不阻塞 setup，

@@ -12,6 +12,7 @@ import { dirname, join } from "node:path";
 import { getGenerateDigest, type DataEntry } from "./content/index.ts";
 import type { MarkdownRenderer } from "./markdown/index.ts";
 import { assertRenderableBody } from "./entry-render.ts";
+import { pluginCtxFor } from "./plugins.ts";
 import { ensureSynced, ROOT } from "./content.ts";
 import { extractImageTags, resolveImageSegments } from "./images.ts";
 import { entryAssetDigest, resolveEntryDir } from "./images-owners.ts";
@@ -144,7 +145,7 @@ export async function renderContentModule(
     if (dataPlugins.length) {
       const bucket: Record<string, unknown> = {};
       for (const plugin of dataPlugins) {
-        Object.assign(bucket, await plugin.pageData!(entry, pluginCtx));
+        Object.assign(bucket, await plugin.pageData!(entry, pluginCtxFor(pluginCtx, plugin)));
       }
       data = { ...entry.data, ...bucket };
     }
@@ -175,7 +176,7 @@ export async function renderContentModule(
       body = cached;
     } else {
       for (const plugin of transformers) {
-        body = await plugin.transformBody!(body, entry, pluginCtx);
+        body = await plugin.transformBody!(body, entry, pluginCtxFor(pluginCtx, plugin));
       }
       transformCache.set(effectiveDigest, body);
     }
@@ -215,7 +216,7 @@ export async function renderContentModule(
     if (!bucket) {
       bucket = {};
       for (const plugin of dataPlugins) {
-        Object.assign(bucket, await plugin.pageData!(entry, pluginCtx));
+        Object.assign(bucket, await plugin.pageData!(entry, pluginCtxFor(pluginCtx, plugin)));
       }
       pageDataCache.set(effectiveDigest, bucket);
     }

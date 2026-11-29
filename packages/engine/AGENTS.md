@@ -76,6 +76,7 @@ md 编辑 → O(1) `syncer.syncFile`（fileToId 映射定位）→ 只失效该 
 → full-reload，**routes 目录零写入**；slug 增/删才产生单个 `+page.marko` 事件
 （「再生成 × re-walk」是核心机制）；config 变更 → resetSynced 全量重建；插件
 `contentSynced(changed)` 批末后台入队（进程级单飞链），plugin-data 落盘走模块
-图/原生 watcher 失效，同样不碰 routes 目录；watcher 监听 loader 声明的 `watchDirs`
+图/原生 watcher 失效，同样不碰 routes 目录；每个数据模块首行带 owner 标记，
+`generateRoutes` 末尾按存活插件列表差集清理（删插件不残留，G1）；watcher 监听 loader 声明的 `watchDirs`
 里**最外层**的目录（嵌套的 base——i18n 展开的 `content/` 与 `content/zh/`——只盯外层，
 `src/watch-dirs.ts`；事件照旧交给全部 loader，由各自 `handleFileChange` 认领）。

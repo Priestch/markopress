@@ -133,8 +133,12 @@ export interface RouteInfo {
    - Vite 路需要 markopress 插件的 `resolveId` 垫片（rolldown 对 `%2E` 路径的相对导入解析失败 →
      映射绝对路径；已在 `markopress-plugin.ts` 落地并验证，属双路纪律允许的打包器特定代码）。
    - 死锁审计：路由文件只在生成期出现 / 消失（内容编辑零事件），动词是静态导出。
-2. **数据模块**：`setData(name, value)` 落 `.markopress/plugin-data/<name>.js`（default export JSON，
-   write-if-changed）。消费端统一写 `import x from "virtual:mp/plugin/<name>"`：
+2. **数据模块**：`setData(name, value)` 落 `.markopress/plugin-data/<name>.js`（首行注释
+   `// markopress-plugin-data owner:<插件名>` + default export JSON，write-if-changed）。
+   owner 由引擎按调用钩子归属自动写入，插件代码零改动；名字与 owner 均限制为
+   `[\w.-]+`（不含 `..`）。`generateRoutes` 末尾按 owner 差集清理：owner 不在存活插件
+   列表、或无标记（升级前老文件）的数据模块一律删除——删插件后不残留过期产物。
+   消费端统一写 `import x from "virtual:mp/plugin/<name>"`：
    - Vite：markopress-plugin.ts 的虚拟模块解析多认一个前缀；
    - Rspack：NormalModuleReplacementPlugin 的 `^virtual:mp/` 重写加一条映射（content→vcontent、
      plugin→plugin-data），落盘文件在编译图内 ⇒ 原生 watcher 失效（spike 已验证此失效路径）。
@@ -322,7 +326,7 @@ renderer 以有效 digest 为键——原始 digest 与变换后的缓存互不�
 | 3 | search / rss 的 render 不得双份渲染 | ctx.render = 共享渲染实例（digest 缓存复用） |
 | 4 | 增量不可能没有变更集 | contentSynced 第二参数 ContentChange（undefined = 全量） |
 | 5 | transform 后缓存不得毒化 | 有效 digest = digest(entry.digest + 变换链标识) |
-| 6 | watcher 抖动 | setData / plugin-data 一律 write-if-changed |
+| 6 | watcher 抖动 | setData / plugin-data 一律 write-if-changed；owner 差集清理随 generateRoutes 跑，删插件后不再残留 |
 | 7 | sitemap URL 与实际路由不得漂移 | urlOf 从 gen-routes 的 routeFor 抽出共用 |
 | 8 | 含扩展名路由双路可用 | 路径段 `%2E` 编码点号；包装 = `import * as h` + 逐动词 `export const GET = h.GET`（§8 #1/#2） |
 | 9 | Vite 路插件路由可 build | markopress-plugin 的 resolveId 垫片常驻（§8 修复 2） |

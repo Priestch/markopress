@@ -7,7 +7,7 @@
 // 装配点唯一：content.ts setup()（加载 markopress.config.ts → 实例化 → 注册面合并 →
 // 全量 contentSynced）。本文件不 import content.ts（避免环），store/config/render 由
 // setup() 经参数注入。
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import type {
   ContentConfig,
@@ -447,15 +447,65 @@ export function takeWrittenPluginData(): Set<string> {
   return taken;
 }
 
-/** write-if-changed 落盘数据模块（default export JSON）。返回是否实际写入。 */
-export async function writePluginData(name: string, value: unknown): Promise<boolean> {
-  const source = `export default ${JSON.stringify(value, null, 2)}\n`;
+/** 数据模块名/owner 名的安全字符集（同时用于文件名与 owner 标记校验）。禁止 `..` 单独成段。 */
+const DATA_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+function assertDataName(label: string, name: string): void {
+  if (!DATA_NAME_RE.test(name) || name.includes("..")) {
+    throw new Error(`[markopress] invalid plugin data ${label}: "${name}"`);
+  }
+}
+
+/** owner 标记——写入与解析共用同一格式（首行注释，第二行起保持原 JSON 载荷）。 */
+const OWNER_PREFIX = "// markopress-plugin-data owner:";
+function ownerOf(source: string): string | undefined {
+  const first = source.slice(0, source.indexOf("\n"));
+  if (!first.startsWith(OWNER_PREFIX)) return undefined;
+  const name = first.slice(OWNER_PREFIX.length).trim();
+  return DATA_NAME_RE.test(name) && !name.includes("..") ? name : undefined;
+}
+
+/** write-if-changed 落盘数据模块（首行 owner 标记 + default export JSON）。返回是否实际写入。 */
+export async function writePluginData(name: string, value: unknown, owner: string): Promise<boolean> {
+  assertDataName("module name", name);
+  assertDataName("owner", owner);
+  const source = `${OWNER_PREFIX}${owner}\nexport default ${JSON.stringify(value, null, 2)}\n`;
   const file = join(PLUGIN_DATA_DIR, `${name}.js`);
   mkdirSync(PLUGIN_DATA_DIR, { recursive: true });
   if (existsSync(file) && readFileSync(file, "utf-8") === source) return false;
   writeFileSync(file, source);
   writtenPluginData.add(name);
   return true;
+}
+
+/**
+ * 删除不再归属当前插件的数据模块（下游反馈 G1）：无 owner 标记 / owner 不在存活
+ * 插件列表 = 无主 → 删。升级前的老文件没有标记，按下游要求同样删除（产物可再生）。
+ * 调用点 = generateRoutes 末尾（本轮写入之后），build/全量重建/dev 的每次 gen 都覆盖。
+ */
+export function prunePluginData(plugins: Array<MarkoPressPlugin>): Array<string> {
+  if (!existsSync(PLUGIN_DATA_DIR)) return [];
+  const live = new Set(plugins.map((p) => p.name));
+  const removed: Array<string> = [];
+  for (const entry of readdirSync(PLUGIN_DATA_DIR)) {
+    if (!entry.endsWith(".js")) continue;
+    const file = join(PLUGIN_DATA_DIR, entry);
+    const owner = ownerOf(readFileSync(file, "utf-8"));
+    if (owner && live.has(owner)) continue;
+    rmSync(file);
+    removed.push(entry);
+  }
+  return removed;
+}
+
+/**
+ * 插件专属 ctx 视图：setData 在闭包里捕获 owner，不依赖「当前插件」共享状态——
+ * contentSynced/routesGenerated 串行跑、pageData/transformBody 并发渲染也不会串味。
+ */
+export function pluginCtxFor(ctx: PluginCtx, plugin: MarkoPressPlugin): PluginCtx {
+  return {
+    ...ctx,
+    setData: (name: string, value: unknown) => writePluginData(name, value, plugin.name).then(() => {}),
+  };
 }
 
 // ── 槽位声明校验（UI 槽位契约，docs/plugin-design.md §5.3）──────────────────
@@ -583,7 +633,7 @@ export async function runContentSynced(
   for (const plugin of plugins) {
     if (!plugin.contentSynced) continue;
     try {
-      await plugin.contentSynced(ctx, changed);
+      await plugin.contentSynced(pluginCtxFor(ctx, plugin), changed);
     } catch (error) {
       const hard = pluginHookFailure(plugin, "contentSynced", error);
       if (hard) throw hard;
@@ -603,7 +653,7 @@ export async function runRoutesGenerated(
   for (const plugin of plugins) {
     if (!plugin.routesGenerated) continue;
     try {
-      await plugin.routesGenerated(ctx, routes);
+      await plugin.routesGenerated(pluginCtxFor(ctx, plugin), routes);
     } catch (error) {
       const hard = pluginHookFailure(plugin, "routesGenerated", error);
       if (hard) throw hard;

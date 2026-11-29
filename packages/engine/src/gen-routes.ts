@@ -37,6 +37,7 @@ import {
   handlerWrapperSource,
   type HeadEntry,
   type I18nSettings,
+  prunePluginData,
   routeFor,
   routeIdFor,
   runRoutesGenerated,
@@ -517,6 +518,10 @@ export async function generateRoutes(): Promise<GenerateResult> {
   // 路由表定稿通知（plugin-design §2 routesGenerated）：收集型插件（sitemap）消费
   // 三来源的最终路由表——不再各自从 store 推导（下游反馈 E1：推导与 gen 漂移）
   await runRoutesGenerated(plugins, pluginCtx, routeTable);
+
+  // 插件数据差集清理（G1）：owner 不在存活插件列表（含无标记的升级前老文件）→ 删。
+  // 放在本轮写入之后——build 已 await pluginsReady，dev 下即使短暂窗口也由下轮自愈。
+  for (const file of prunePluginData(plugins)) written.push(`../plugin-data/${file}`);
 
   return { routes: pages.map((p) => p.route), written };
 }
