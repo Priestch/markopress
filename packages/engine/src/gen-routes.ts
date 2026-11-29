@@ -18,11 +18,11 @@
 // 否则重排后邻居过期；真实文件 + 模块图失效是零新机制的正确解）。
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
-import type { DataEntry } from "./content/index.ts";
+import type { CollectionConfig, DataEntry } from "./content/index.ts";
 import { ensureSynced } from "./content.ts";
 import { PAGES_DIR, ROOT } from "./paths.ts";
 import { handlerRouteFileFor, handlerWrapperSource, routeFor, routeIdFor } from "./plugins.ts";
-import { buildSidebar } from "./sidebar.ts";
+import { buildSidebar, type SidebarEntryInput } from "./sidebar.ts";
 import { mergeUserPages, type TakenRoutes } from "./user-pages.ts";
 
 export const ROUTES_DIR = join(ROOT, ".markopress", "routes");
@@ -41,6 +41,73 @@ export function pageFileFor(id: string): string {
   if (id === "404") return "+404.marko";
   const routeId = id === "index" ? "" : id.replace(/\/index$/, "");
   return routeId === "" ? "+page.marko" : `${routeId.replaceAll("/", ".")}+page.marko`;
+}
+
+/** 路由表投影（store 条目 → 页面）：侧边栏 / prev-next / urls.json / 标题补写的共同输入 */
+export interface PageProjection {
+  collection: string;
+  /** store id（相对集合 base 的路径，不含 route.prefix）：虚拟模块 import + 侧边栏分组 */
+  id: string;
+  /** 派生路由文件名（_content/ 下） */
+  file: string;
+  /** 页面 URL（含 route.prefix）：侧边栏 href / prev-next / urls.json / 标题补写同源 */
+  route: string;
+  title: string;
+  order?: number;
+  date?: string;
+  description?: string;
+}
+
+/**
+ * 集合条目 → 路由表投影（导出供测试）。
+ *   route: false（strapi 等远端列表集合）⇒ null：不产 per-entry 路由——消费走集合级
+ *   数据模块 virtual:mp/collection/<name>；sidebar/urls/prev-next 由 pages 派生 ⇒ 自动排除。
+ *   route.prefix（集合级路由前缀）拼在 entry id 前成为 route id——只有文件名/URL
+ *   （file/route）由它派生；store id 原样保留（虚拟模块 import、侧边栏分组用它）。
+ *   404+前缀在 routeIdFor fail fast（根特例文件名）。
+ */
+export function projectPage(
+  collection: string,
+  route: CollectionConfig["route"],
+  entry: DataEntry,
+): PageProjection | null {
+  if (route === false) return null;
+  const routeId = routeIdFor(route?.prefix, entry.id);
+  // 惯例字段视图：title/order/date/description 是各集合 zod schema 的可选面
+  // （data 静态类型随具体 schema 推导，这里按约定读取——rss/侧边栏/标题补写共用）
+  const data = entry.data as {
+    title: string;
+    order?: number;
+    date?: unknown;
+    description?: string;
+  };
+  return {
+    collection,
+    id: entry.id,
+    file: pageFileFor(routeId),
+    route: routeFor(routeId),
+    title: data.title,
+    order: data.order,
+    date: data.date instanceof Date ? data.date.toISOString() : typeof data.date === "string" ? data.date : undefined,
+    description: data.description,
+  };
+}
+
+/**
+ * 路由表投影 → 侧边栏输入：**结构按 store id、链接按 route**。侧边栏是内容目录的投影，
+ * route.prefix 只改链接不改结构——喂 route id 会让带前缀的集合多出一层分组（分语言
+ * 集合的侧边栏就不再与默认语言同形）；只喂 store id 则链接丢前缀、prev-next 查不到邻居。
+ */
+export function sidebarEntries(pages: Array<PageProjection>): Array<SidebarEntryInput> {
+  return pages.map(({ collection, id, route, title, order, date, description }) => ({
+    collection,
+    id,
+    route,
+    title,
+    order,
+    date,
+    description,
+  }));
 }
 
 /** dir = 包装所在目录（"_content" = 派生内容组，"" = routes 根）：相对 import 深度随之处变 */
@@ -175,43 +242,11 @@ export async function generateRoutes(): Promise<GenerateResult> {
   mkdirSync(CONTENT_DIR, { recursive: true });
 
   // 多集合 → 同一路由空间（id 撞车是配置错误，重复覆盖会在 store 层先撞 digest）
-  const pages: Array<{
-    file: string;
-    route: string;
-    title: string;
-    order?: number;
-    date?: string;
-    description?: string;
-    collection: string;
-    id: string;
-  }> = [];
+  const pages: Array<PageProjection> = [];
   for (const [name, collectionConfig] of Object.entries(config.collections)) {
-    // route: false（strapi 等远端列表集合）：不产 per-entry 路由——消费走集合级
-    // 数据模块 virtual:mp/collection/<name>；sidebar/urls/prev-next 由 pages 派生 ⇒ 自动排除
-    if (collectionConfig.route === false) continue;
-    for (const entry of store.values(name) as Array<DataEntry<{ title: string; order?: number }>>) {
-      // route.prefix（集合级路由前缀）：拼在 entry id 前成为 route id——文件名/URL/
-      // 侧边栏/prev-next/urls.json 全部经 routeFor/pageFileFor 自动跟随；虚拟模块
-      // import 仍用 store id（p.id）。404+前缀在 routeIdFor fail fast（根特例文件名）。
-      const routeId = routeIdFor(collectionConfig.route?.prefix, entry.id);
-      // 惯例字段视图：title/order/date/description 是各集合 zod schema 的可选面
-      // （data 静态类型随具体 schema 推导，这里按约定读取——rss/侧边栏/标题补写共用）
-      const data = entry.data as {
-        title: string;
-        order?: number;
-        date?: unknown;
-        description?: string;
-      };
-      pages.push({
-        collection: name,
-        id: entry.id,
-        file: pageFileFor(routeId),
-        route: routeFor(routeId),
-        title: data.title,
-        order: data.order,
-        date: data.date instanceof Date ? data.date.toISOString() : typeof data.date === "string" ? data.date : undefined,
-        description: data.description,
-      });
+    for (const entry of store.values(name)) {
+      const page = projectPage(name, collectionConfig.route, entry);
+      if (page) pages.push(page);
     }
   }
   pages.sort((a, b) => a.route.localeCompare(b.route));
@@ -221,9 +256,10 @@ export async function generateRoutes(): Promise<GenerateResult> {
     theme.options.sidebar?.collections ?? Object.keys(config.collections),
   );
   // 404 是站点 chrome 页：不进侧边栏/归档/prev-next 邻居
-  const sidebar = buildSidebar(pages.filter((p) => sidebarCollections.has(p.collection) && p.id !== "404"), {
-    sortBy: theme.options.sidebar?.sortBy,
-  });
+  const sidebar = buildSidebar(
+    sidebarEntries(pages.filter((p) => sidebarCollections.has(p.collection) && p.id !== "404")),
+    { sortBy: theme.options.sidebar?.sortBy },
+  );
   const sidebarJson = {
     site: theme.options.site ?? "markopress",
     style: theme.options.style ?? "default",
