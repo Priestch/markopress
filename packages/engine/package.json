@@ -39,6 +39,10 @@
         "types": "./dist/builtins/rss-handler.d.ts",
         "default": "./dist/builtins/rss-handler.js"
       },
+      "./robots-handler": {
+        "types": "./dist/builtins/robots-handler.d.ts",
+        "default": "./dist/builtins/robots-handler.js"
+      },
       "./sitemap-handler": {
         "types": "./dist/builtins/sitemap-handler.d.ts",
         "default": "./dist/builtins/sitemap-handler.js"
@@ -86,6 +90,7 @@
     "./themes/*": "./themes/*",
     "./tags/*": "./tags/*",
     "./rss-handler": "./src/builtins/rss-handler.ts",
+    "./robots-handler": "./src/builtins/robots-handler.ts",
     "./sitemap-handler": "./src/builtins/sitemap-handler.ts",
     "./content": "./src/content/index.ts",
     "./loaders/glob": "./src/content/loaders/glob.ts",

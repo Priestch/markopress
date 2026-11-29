@@ -183,6 +183,9 @@ export function sitemap(opts: { site: string }): MarkoPressPlugin {
 
 - 用到的面：routes / config / store / urlOf / setData。handler（包内）import
   `virtual:mp/plugin/sitemap` 拼 XML。
+- 伴生产出 `/robots.txt`：routes() 追加一条（handler `markopress/robots-handler`，
+  复用同一数据模块拼 Sitemap 指针行）；`public/robots.txt` 存在 ⇒ 该条不注册
+  （覆盖语义，见 docs/robots-generation-design.md）。
 - 增量性：URL 集只在 slug 增删时变；普通编辑下 urls 不变 → write-if-changed 吸收，O(事件) 成立。
 - API 诚实性检查：若实现中发现它还需要更多东西，是钩子面设计错了。
 - 走查结论：**✅ 跑通，零修改**。

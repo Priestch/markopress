@@ -3,8 +3,14 @@
 // 契约：docs/plugin-design.md。本包刻意不 import app 的类型（@markopress/core 未抽，
 // 结构化类型即可契约成立）——等 core 包落地后再换成显式类型依赖。
 //
-// 产出：路由 /sitemap.xml（handler 在 ./handler.ts）+ 数据模块 virtual:mp/plugin/sitemap。
+// 产出：路由 /sitemap.xml（handler 在 ./handler.ts）+ 数据模块 virtual:mp/plugin/sitemap
+// + 伴生 /robots.txt（handler 在 ./robots-handler.ts，唯一动态字节 = Sitemap 指针行，
+// 见 docs/robots-generation-design.md）。
 // 增量性：URL 集只在 slug 增删时变；普通编辑下 urls 不变 → write-if-changed 吸收。
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { ROOT } from "../paths.ts";
+
 export interface SitemapOptions {
   /** 站点绝对地址（不带尾斜杠），如 "https://example.com" */
   site: string;
@@ -29,9 +35,18 @@ export function sitemap(options: SitemapOptions): PluginHooks {
   return {
     name: "sitemap",
 
-    routes: () => [
-      { path: "/sitemap.xml", handlerModule: "markopress/sitemap-handler", verbs: ["GET"] },
-    ],
+    routes: () => {
+      const routes: Array<{ path: string; handlerModule: string; verbs: Array<"GET"> }> = [
+        { path: "/sitemap.xml", handlerModule: "markopress/sitemap-handler", verbs: ["GET"] },
+      ];
+      // 覆盖语义：public/robots.txt 在 ⇒ 用户静态文件独占（dev 的 sirv 链与 build 的
+      // adapter copy 都会拾取它），伴生路由不注册——无优先级歧义。public/ 不在 watcher
+      // 内，切换在下一轮 generateRoutes 生效（差集清理删除旧包装）。
+      if (!existsSync(join(ROOT, "public/robots.txt"))) {
+        routes.push({ path: "/robots.txt", handlerModule: "markopress/robots-handler", verbs: ["GET"] });
+      }
+      return routes;
+    },
 
     async contentSynced(ctx) {
       const urls = Object.keys(ctx.config.collections).flatMap((collection) =>

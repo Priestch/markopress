@@ -26,8 +26,9 @@ pnpm dev:vite  # Vite comparison path (@marko/run + vite.config.ts + markopress-
 pnpm build:vite# Vite SSG: dist/public/*.html (shares dist/ with the rspack output — clean before comparing)
 pnpm preview   # Preview the Rspack output (sirv dist/server/public, /404 fallback); preview:vite previews the Vite output
 pnpm gen       # Run the route generator manually (dev/build run it automatically; usually unneeded)
-                #   site's public/ = site-source static assets (robots.txt etc.; rspack dev sirv chain +
-                #   adapter build copy — markopack 0.4.0 convention)
+                #   site's public/ = site-source static assets (rspack dev sirv chain + adapter
+                #   build copy — markopack 0.4.0 convention; a public/robots.txt overrides the
+                #   sitemap plugin's generated one)
 pnpm --filter markopress test  # All engine tests (content / markdown / search / images / root-level)
 ```
 
