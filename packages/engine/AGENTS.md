@@ -16,6 +16,10 @@
 - `src/builtins/`：rss / sitemap / search（与第三方 markopress-plugin-* 同形）
 - `tags/`：`<mp-image>` 两条路——服务端数据驱动（server import + await）与
   编译期字面量 transform（tag transform → `virtual:mp/image/…`，详见 images 设计文档）
+  `<mp-search>` 的输入法纪律：**键盘 handler 第一行必须是
+  `if (event.isComposing || event.keyCode === 229) return;`**（Safari 全程派发真实 key，
+  且提交候选词那次 Enter 的 keydown 在 compositionend 之后——isComposing 已是 false，
+  只剩 keyCode 可辨；不加则「回车提交候选词 = 直接跳第一条」），新增键盘处理照抄
 
 ## mp-* 命名空间治理（装配期 validateNamespace，fail fast）
 

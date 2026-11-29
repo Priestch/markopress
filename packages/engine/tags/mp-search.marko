@@ -55,6 +55,8 @@ static function highlight(text: string, terms?: string[]): string[] {
 <lifecycle
   onMount() {
     this.onKeydown = (event: KeyboardEvent) => {
+      // IME 合成期的按键一律不接（缘由见输入框 onKeydown）
+      if (event.isComposing || event.keyCode === 229) return;
       const target = event.target as HTMLElement | null;
       const typing =
         target instanceof HTMLInputElement ||
@@ -114,6 +116,10 @@ static function highlight(text: string, terms?: string[]): string[] {
           active = 0;
         }
         onKeydown(event) {
+          // IME 合成期的按键一律不接——否则 Safari 里回车提交候选词 = 直接跳第一条、
+          // Esc 取消候选词 = 关面板。Safari 全程派发真实 key，且提交那次 Enter 的
+          // keydown 在 compositionend 之后（isComposing 已是 false），只剩 keyCode 229 可辨
+          if (event.isComposing || event.keyCode === 229) return;
           if (event.key === "ArrowDown" && results) {
             event.preventDefault();
             active = Math.min(active + 1, results.length - 1);
