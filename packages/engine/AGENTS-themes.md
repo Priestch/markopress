@@ -9,7 +9,11 @@ AGENTS 契约并按新形态更新。
 
 - `engine/tags/` —— 引擎级 taglib（marko.json `tags-dir: ./tags`）：
   mp-image / mp-image-html / mp-search / **mp-content-styles** / **mp-head-entries**。
-  经 app → markopress 依赖探测全局可用（主题与用户组件都直接可用）。
+  内置主题位于 engine 包内（就近 root = markopress），这里的 taglib 直接可用；
+  `.markopress/` 生成物与用户组件就近 root = app 包，由 app 的 markopress 依赖探测
+  命中。外部主题包**不继承 app 依赖**：其模板要用 mp-* tag，必须在主题包自己的
+  dependencies / peerDependencies / devDependencies 中声明 markopress（以及
+  `@marko/runtime-tags`），或在模板里按相对路径显式 import。
 - `engine/themes/{docs,blog}/tags/` —— 主题槽位实现，**不进** marko.json
   tags-dir：docs/blog 的 mp-layout/mp-page 同名互斥，全局发现会撞名（theme-blog
   曾顶包 theme-docs）。绑定手段 = 生成物相对路径**显式 import**（gen-routes 的

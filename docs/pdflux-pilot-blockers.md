@@ -253,7 +253,7 @@ chatdoc 主站 guide 迁移牵出：loader 的 data 映射写死 pdflux-changelo
 | E1 | sitemap 不含自定义页 | 只遍历集合 × urlOf；`/404` 反而被收进去 | **已修**：新增 `routesGenerated` 钩子（generateRoutes 末尾带三来源定稿路由表通知插件），sitemap 改收集型消费（挡 plugin handler/参数模式串/`/404`）；rss 的 `/404` 一并挡掉 |
 | F1 | 自定义页拿不到插件槽位 | 槽位接线只在 `_content/+layout.marko`；404 包装同样没接 | 待修 |
 | G1 | 撤掉插件后 `plugin-data/` 不清理 | `writePluginData` 只写不删（是 D1「静默上旧数据」的前提）；改为首行 owner 标记 + generateRoutes 末尾差集清理（无标记老文件也删） | 已修 |
-| H1 | 两处文档对 taglib 发现机制描述相反 | 探测只认模板就近 package 的 deps/peer/dev，不跨包；`AGENTS-themes.md`「主题直接可用」只对内置主题成立 | 待修 |
+| H1 | 两处文档对 taglib 发现机制描述相反 | 探测只认模板就近 package 的 deps/peer/dev，不跨包；已统一 5 处错误说法（AGENTS-themes.md / background.md ×2 / plugin-design.md / gen-routes.ts），以「内置主题在 engine 包内直接可见、外部主题须自行声明依赖或显式 import」为准 | 已修 |
 
 清单外、同批发现（发布面，建议优先于 C1–H1）：npm `markopress@0.3.0` 的
 `tags/mp-search.marko` 动态 import `../src/builtins/search-options.ts`、

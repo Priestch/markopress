@@ -13,7 +13,8 @@
 //   .markopress/urls.json                 SSG 显式 URL 清单（未来带参数路由用）
 //
 // 主题槽位契约（docs/research/themes.md §9）：生成器只写死 <mp-layout>/<mp-page> tag 名，
-// 实现由主题包提供（marko.json tags-dir 经 root 包依赖探测全局发现）——数据面与实现面解耦。
+// 实现由主题包提供（内置主题在 engine 包内直接可见；外部主题走显式 import 绑定，
+// 见 AGENTS-themes.md）——数据面与实现面解耦。
 // md 内容编辑 ⇒ 模板不变（write-if-changed 全跳过）⇒ routes 目录零文件事件；
 // slug 增/删 ⇒ 单个 +page.marko 事件 + site.json 重写（模块图失效，非 routes 目录文件事件）。
 // prev/next 走 site.json 的 flat 序（跨文件数据不能进 per-entry digest 缓存的虚拟模块，

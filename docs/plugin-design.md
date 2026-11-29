@@ -16,7 +16,7 @@ markopress 已有的扩展点各有归属，本设计只补「app 级编排钩�
 | 内容源（glob / wp / …） | loader 契约（packages/content） | 正交；插件可以携带 loader，但 loader 不是插件 |
 | 内容格式（md / mdx / …） | EntryType 契约 | **注册面进插件**（entryTypes 数组，契约现成） |
 | md 加工（shiki / katex / …） | unified 直通（R1 的 markdown 配置） | 声明性合并面进插件（markdown partial） |
-| 主题（布局 + 组件） | D5 taglib（npm 包自动发现） | 正交；插件可随附组件，发现走编译器现成机制 |
+| 主题（布局 + 组件） | D5 taglib（就近 package 依赖探测，外部主题须自行声明） | 正交；插件可随附组件，发现走编译器现成机制 |
 | 部署目标 | marko-run adapter（D1） | 不碰 |
 | 渲染器（contentType → HTML） | 未来注册表 | **v0 不开**（YAGNI：今天只有 md 渲染器） |
 

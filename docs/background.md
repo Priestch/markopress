@@ -29,7 +29,7 @@ WordPress 方向是后期把内容层的 loader 从文件换成数据库 + 加�
 
 | 层 | 状态 | 提供的能力 |
 |---|---|---|
-| `marko@6`（runtime-tags 6.4.5，`latest`） | ✅ 正式版 | 流式 SSR（`render()` 返回的 RenderedTemplate 同时是 Promise / AsyncIterable / `.pipe()` / `.toReadable()`）；resumability（HTML 内 resume 注释 + JS 表达式 payload，无 vdom diff，仅序列化分析证明客户端要读的状态）；`$!{html}` 原始 HTML 注入（cheatsheet.md:131，须为平衡片段）；**语言级懒加载指令** `idle` / `visible#sel` / `media()` / `on-click`（cheatsheet.md:174，带构建期代码分割与 `<try>@placeholder`）≈ Astro `client:*` 的语言内等价物；taglib 机制（`marko-tag.json` 的 `parse/migrate/transform/translate` 编译期钩子 + `tags/` 目录约定 + node_modules 自动发现 = 组件分发通道） |
+| `marko@6`（runtime-tags 6.4.5，`latest`） | ✅ 正式版 | 流式 SSR（`render()` 返回的 RenderedTemplate 同时是 Promise / AsyncIterable / `.pipe()` / `.toReadable()`）；resumability（HTML 内 resume 注释 + JS 表达式 payload，无 vdom diff，仅序列化分析证明客户端要读的状态）；`$!{html}` 原始 HTML 注入（cheatsheet.md:131，须为平衡片段）；**语言级懒加载指令** `idle` / `visible#sel` / `media()` / `on-click`（cheatsheet.md:174，带构建期代码分割与 `<try>@placeholder`）≈ Astro `client:*` 的语言内等价物；taglib 机制（`marko-tag.json` 的 `parse/migrate/transform/translate` 编译期钩子 + `tags/` 目录约定 + node_modules 自动发现 = 组件分发通道；按模板就近 package 的 deps/peer/dev 探测，不跨包） |
 | `@marko/compiler` 5.42.x | ✅ 稳定 | `compile/compileFile`，`Config`（`output`、`entry`、可插拔 `fileSystem`、`linkAssets`/`resolveVirtualDependency` —— `@marko/vite` 的集成缝）；`output:"source"/"migrate"` 反打印源码（codemod API）；`@marko/compiler/babel-utils`（`defineTag` 等）；`@marko/compiler/register`（Node require 钩子） |
 | `@marko/run` 0.11.13 | ⚠️ pre-1.0 但活跃（peer `marko 5-6`） | Vite 8 + rolldown + `@marko/vite` 6；`+page/+layout/+handler/+middleware/+meta` 文件约定（page 锁死 `.marko` 扩展名，handler/middleware/meta 任意扩展）；布局**构建期融合**为单一模板（主题外壳零运行时成本）；编译期 switch-trie 路由 + `routes.d.ts` 类型生成（`Run.href` 内链类型化）；MPA 模型（无客户端路由，静态页近零 JS）；**static adapter 自带 SSG**（从无参路由 + `urls` 清单爬内链写 HTML）；扩展点：包插件 / `addExternalRoutes` / `emitRoutes` / 自定义 Adapter / 程序化 `fetch-match-invoke` |
 | Markdown / 内容建模 / 主题 / 数据加载 | ❌ 全空白 | 全部由本框架提供 —— 既是工作量，也是在 marko 生态的定位 |
@@ -101,7 +101,7 @@ md 内嵌组件分两步：
 
 ### D5 · 主题：Marko 原生 taglib，不发明槽位注册表
 
-主题 = npm 包（layouts + components + `marko.json`），走编译器现成的 node_modules 发现机制；覆盖/继承走组件组合（Marko 的 attribute tags 与 render-body 原生强于 VitePress 的 35 个转发槽）。v1 先做一个 docs 布局（侧边栏来自文件树/标题）。frontmatter `layout:` 字段选布局。
+主题 = npm 包（layouts + components + `marko.json`），走编译器现成的 node_modules 发现机制（按模板**就近 package** 的 deps/peer/dev 探测，不跨包；外部主题须在自己的 package.json 里声明所依赖的 taglib 包，否则用相对路径显式 import，详见 `packages/engine/AGENTS-themes.md`）；覆盖/继承走组件组合（Marko 的 attribute tags 与 render-body 原生强于 VitePress 的 35 个转发槽）。v1 先做一个 docs 布局（侧边栏来自文件树/标题）。frontmatter `layout:` 字段选布局。
 
 > **2026-11-20 修订（v0.1.0 发版准备，所有者改判）**：槽位契约不变，但**分发改
 > 单包**——docs/blog 两个内置主题并入 `markopress`（`engine/themes/`），不再
