@@ -63,7 +63,7 @@ content*/ + loaders (glob/strapi/custom via defineLoader)
   routes/_pages/<user>+page.marko    thin wrapper importing the app-root page file
   routes/+404.marko                  root special case, wraps the theme Layout itself
   routes/<seg%2E…>+handler.mjs       plugin route wrappers
-  plugin-data/ · site.json · page-nav.js · urls.json
+  plugin-data/ · site.json · page-nav.js · urls.json · i18n.js (i18n sites only)
   vcontent/ vmeta/ vseg/ vcollection/ vcollection-content/ · content.d.ts /
   virtual.d.ts / entry.ts
   → markopress-plugin.ts (vite) / rspack-*.ts (rspack twin: virtual modules land
@@ -90,7 +90,7 @@ Invalidations: md edit → O(1) syncFile → only that entry's virtual module in
 
 ## Marko 6 syntax cheat sheet (forms used in this repo)
 
-State `<let/count=0>` (updates are plain assignments, `count++`); events `onClick() { … }`; loops `<for|item| of=nav>`; dynamic tag / layout body `<${input.content}/>`; raw HTML `$!{html}` (fragment must be balanced); module-level constants `static const`; per-render constants at template level use the `<const/x=…>` tag (bare `const x = …` parses as a `<const>` tag and errors, unless prefixed `static`); inside `.marko` you can `import nav from "../nav.json"`; **an inline `<script>` is compiled into the browser bundle (deferred execution)** — for literal inline HTML (pre-paint anti-flash scripts) use `<html-script>`.
+State `<let/count=0>` (updates are plain assignments, `count++`); events `onClick() { … }`; loops `<for|item| of=nav>`; dynamic tag / layout body `<${input.content}/>`; raw HTML `$!{html}` (fragment must be balanced); module-level constants `static const`; per-render constants at template level use the `<const/x=…>` tag (bare `const x = …` parses as a `<const>` tag and errors, unless prefixed `static`); inside `.marko` you can `import nav from "../nav.json"`; **an inline `<script>` is compiled into the browser bundle (deferred execution)** — for literal inline HTML (pre-paint anti-flash scripts) use `<html-script>`; **in concise mode an expression containing `>` must be parenthesized** — `<if=(a.length > 1)>`, never `<if=a.length > 1>` (the bare ` > ` ends the tag and the whole build fails, single-language sites included). Template changes (generated or theme) are only verified by a real `build` — green unit tests do not compile Marko.
 
 ## Generated directories & git
 
@@ -105,6 +105,7 @@ State `<let/count=0>` (updates are plain assignments, `count++`); events `onClic
 | Images & asset pipeline (leaf-layer discipline, SSRF, caches) | `docs/images-v2-design.md` |
 | Engine assembly, generators, mp-* governance, title patching, invalidation detail | `packages/engine/AGENTS.md` |
 | Themes (built-in docs/blog, slots, tokens contract, external packages) | `packages/engine/AGENTS-themes.md` |
+| i18n (build-time: collection expansion, per-locale sidebar trees, `site.json` locales/alternates) | `docs/i18n-design.md` |
 | Custom loader authoring | `docs/custom-loaders.md` |
 | Plugin contract | `docs/plugin-design.md` |
 | Pitfall archaeology (dev deadlock, re-walk storm, build OOM) | `docs/spike-notes.md` |

@@ -1,6 +1,7 @@
 # i18n 构建期模式设计
 
-> 状态：设计定稿待评审（2026-11-23，对齐记录见下）。首个消费者 = markopress 官网
+> 状态：**R1 已实现**（2026-11-29，分支 `wip/i18n-design`）。正文已对齐实现；与
+> 2026-11-23 初稿的出入汇总在 §10。首个消费者 = markopress 官网
 > （单站、主语言 en、zh 镜像）；同时回应 `docs/pdflux-pilot-blockers.md` #1 的
 > nanodoc 半边（构建期双产物形态在本设计中只是 R3 留门，不是交付物）。
 > 运行时切换半边（pdflux 形态）维持既定结论：app 层 fluent-bundle，不上收引擎。
@@ -32,7 +33,7 @@ export default defineMarkoPressConfig({
     defaultLocale: "en",            // 根路径语言，无前缀
     locales: [
       "en",
-      { code: "zh", label: "简体中文", site: "markopress 中文站" }, // site/nav 可选覆盖
+      { code: "zh", label: "简体中文", site: "markopress 中文站" }, // label / site 可选
     ],
   },
   collections: { docs: defineCollection({ loader: glob({ pattern: "**/*.md", base: "./content" }), schema }) },
@@ -40,10 +41,11 @@ export default defineMarkoPressConfig({
 });
 ```
 
-- 不声明 `i18n` = 现状逐字节不变（零配置路径不受任何影响）。
+- 不声明 `i18n` = 现状逐字节不变（零配置路径不受任何影响；§10 有逐字节比对的证据）。
 - `locales` 元素为字符串（label/code 同值）或对象（`code` + 可选 `label` / `site`）。
-- code 约束 = `routeIdFor` 的段规则（`[A-Za-z0-9_-]+`，支持 `zh-CN`）；code 同时用作
-  `<html lang>` / hreflang 值（BCP-47 形状由用户自负，引擎不校验语义）。
+- code 约束 = `routeIdFor` 的段规则（`[A-Za-z0-9_-]+`，支持 `zh-CN`），另拒 Object
+  原型名（`__proto__` / `prototype` / `constructor`——code 兼作 `site.locales` 的键）；
+  code 同时用作 `<html lang>` / hreflang 值（BCP-47 形状由用户自负，引擎不校验语义）。
 
 ### 1.2 内容目录约定（VitePress 形态）
 
@@ -62,8 +64,12 @@ pages/zh/index.marko                 → zh → /zh                （locale 着
 
 ### 1.3 语言切换器
 
-docs 主题顶栏组件（数据全部来自 site.json，纯 `<a>` 链接零 JS）：当前页在目标语言
-有配对 → 链到配对页；无配对 → 链到目标语言根（`/zh` 或 `/`）。当前 locale 高亮。
+docs 主题顶栏组件（数据 = 生成布局渲染期算好的 `switchTargets`，纯 `<a>` 链接零 JS）：
+当前页在目标语言有配对 → 链到配对页；无配对 → 链到目标语言根（`/zh` 或 `/`）。
+当前语言 = 加粗文本（`aria-current`），其余语言各一个图标按钮，显示大写 code，
+`title` / `aria-label` = label；复用既有 `.mp-site` / `.mp-icon-button`，零新增 CSS。
+只在声明了 i18n 时渲染（单语言站点的标记与样式块逐字节不变）。blog 主题 R1 只接
+`lang` / `home`，切换器未做。
 
 ## 2. 决策记录（含对齐结论）
 
@@ -84,7 +90,10 @@ docs 主题顶栏组件（数据全部来自 site.json，纯 `<a>` 链接零 JS�
   定义 + `normalizeI18nConfig`，同 images 的既有模式）。
 - i18n 声明经 config 文件内容 digest 进配置指纹（content.ts setup 现机制，deltas #9）
   ——改 locales 即 clearAll 全量重建，**零新增失效代码**。
-- 校验（装配期 fail fast）：defaultLocale ∈ locales；code 重复；code 过段规则。
+- 校验（装配期 fail fast）：defaultLocale ∈ locales；code 重复；code 过段规则 / 原型名。
+- 实现落点：归一化在 `plugins.ts`（`normalizeI18nConfig`）；展开 / 配对表 / 静态助手源码
+  在 `src/i18n.ts`（装配层，内容层 `src/content/` 不认 i18n——展开只是换 base/pattern
+  重建 glob loader，store/digest/untouched 全套机制零改动）。
 
 ## 4. 机制设计
 
@@ -98,63 +107,84 @@ docs 主题顶栏组件（数据全部来自 site.json，纯 `<a>` 链接零 JS�
   （locale 目录内的相对路径 = id，天然与默认语言同形 → 配对免费成立）。集合名
   **`docs@<l>`**，`route.prefix` 组合为 `[<l>, ...用户 prefix].join("/")`（无用户 prefix
   则 `<l>`；经 routeIdFor 段校验，"zh/blog" 合法）。
-- glob loader 返回值追加 `options` 字段（内部契约：同包内 engine 读它重建变体；
-  `loader.name === "glob"` 识别）。**非 glob loader + i18n ⇒ fail fast**（R1 边界，报
-  「i18n 暂只支持 glob 集合，strapi/自定义 loader 见 R3」）。
+- 声明的选项经 `globOptions(loader)` 读回（glob.ts 内的 WeakMap 登记；Loader 契约形状
+  不变，非 glob loader 返回 undefined 兼作识别）。**非 glob loader + i18n ⇒ fail fast**
+  （R1 边界，报「i18n 暂只支持 glob 集合，strapi/自定义 loader 见 R3」）；集合名含 `@`
+  或与保留的展开名撞车同样 fail fast。
 - locale 目录不存在 ⇒ 跳过该展开 + 一行 info（会话中途新建 locale 目录需重启——
   对齐「会话中途新增组件文件要重启」的既有边界；en 侧 pattern 负向保证这些文件
   也不会被默认集合误收）。
 - store / vmeta / vcontent / vcollection 自然按展开名分键（`store/docs@zh.json`、
   `virtual:mp/content/docs@zh/<id>`）；`@` 对文件系统与两路虚拟模块解析均为安全字符。
-- SyncedContent 追加 `i18n: I18nSettings` 与 `collectionLocales: Map<展开名, { base, locale }>`
-  （gen-routes / 插件消费）。
-- **watcher 嵌套**：en 的 watchDirs = `content/`，zh 的 = `content/zh/`（嵌套）。事件
-  路由必须取**最深匹配**的 watchDir 归属集合（浅层集合的 loader 对 `zh/**` 相对路径
-  过 pattern 负向检查后返回 NOT_HANDLED，双层防线）。实现检查点：rspack-dev 的
-  drain 分流逻辑（Vite 路同检）。
+  locale 变体的 loader root 默认 = base（`entry.filePath` 相对 locale 目录）——资产归属层
+  （images-owners.ts）按集合自己的 base 解析，`root === base` 的不变式保持。
+- SyncedContent 追加 `i18n: I18nSettings | undefined` 与
+  `collectionLocales: Map<集合名, { baseName, locale, base }>`（gen-routes 消费；
+  `PluginCtx.i18n` 是插件面的同一份设置）。
+- **watcher 嵌套**：en 的 watchDirs = `content/`，zh 的 = `content/zh/`（嵌套）。两路
+  watcher 都只盯**最外层**目录（`src/watch-dirs.ts` 的 `outermostDirs`；Rspack = 每个树根
+  一棵 fs.watch 树，Vite = chokidar add）——嵌套的两份都注册会让子目录里一次文件事件
+  到达两次。事件**不做**按集合的归属路由：`syncFile` 照旧交给全部 loader，glob loader
+  自己判定（变体对根目录文件的相对路径以 `..` 开头 ⇒ 不认领；默认集合对 `zh/**` 过
+  负向 pattern ⇒ 不认领）。单测锁定了两个方向各只认领一个集合。
 
-### 4.2 用户页 locale 目录（user-pages.ts）
+### 4.2 用户页 locale 目录（user-pages.ts 零改动）
 
-- `scanUserPages`：首段 ∈ 非默认 locale 集合 ⇒ 该页 locale = 首段，routeId 剥掉该段
-  再走现有规则（`zh/showcase.marko` → routeId `showcase` → route `/zh/showcase`；
-  `zh/index.marko` → `/zh`）。包装文件名 = locale 段照常参与扁平化（`zh.showcase+page.marko`），
-  真身 import 不变。撞车校验（taken 表）与差集清理自动跟随。
-- `pages/<locale>/404.marko` **不支持**（marko-run 的 NotFound 是根特例；locale 目录内
-  404 会变成普通页 `/zh/404`，扫描期 warn 提示）。
+- `pages/zh/showcase.marko` 本来就落 `/zh/showcase`（现有扁平路由规则：`zh` 只是普通
+  目录段），包装文件名 `zh.showcase+page.marko`，真身 import 不变；撞车校验与差集清理
+  自动跟随。**user-pages.ts 没有改动**——locale 只在两处被认知：
+  - 配对表（gen-routes 调 `userPageLocale`）：首段 ∈ 非默认 locale 集合 ⇒ 该页
+    locale = 首段，配对键 = 剥掉首段的路径（`zh/showcase.marko` ↔ `showcase.marko`）。
+    默认语言的目录名不是语言标记（没有 `pages/en/` 这一层约定）。
+  - `pages/<locale>/404.marko` **不支持**（marko-run 的 NotFound 是根特例；locale 目录内
+    404 会变成普通页 `/zh/404`）：generateRoutes 期 warn 提示。
+- 用户页不进侧边栏树、默认裸渲染（`_pages/` 既有语义），locale 目录下的用户页同样。
 
 ### 4.3 gen-routes（路由表 / site.json / 配对表）
 
-- pages 数组增加 `locale`（来自 collectionLocales / 用户页首段）。路由/文件名经既有
+- pages 投影（`PageProjection`）增加 `base`（用户声明的集合名；无 i18n = collection）与
+  `locale`（来自 collectionLocales；无 i18n = 无此键）。路由/文件名经既有
   `routeIdFor`/`pageFileFor` 自动出前缀，**生成器主循环零特殊分支**。
-- **site.json 形状**（默认语言字段原样保留 = 无 i18n 站形状不变）：
+- **site.json 形状**（未声明 i18n = 只有前六个键，逐字节不变）：
 
 ```jsonc
 {
   "site": "...", "style": "...", "nav": [], "head": [],
-  "tree": [...], "flat": [...],                  // = 默认语言（向后兼容）
+  "tree": [...], "flat": [...],                  // = 默认语言（单语言消费者零改动）
   "defaultLocale": "en",
-  "locales": { "en": { "lang": "en", "site": "...", "tree": [...], "flat": [...] },
-               "zh": { "lang": "zh", "site": "...", "tree": [...], "flat": [...] } },
+  "locales": {
+    "en": { "lang": "en", "label": "en", "root": "/", "site": "...", "tree": [...], "flat": [...] },
+    "zh": { "lang": "zh", "label": "简体中文", "root": "/zh", "site": "...", "tree": [...], "flat": [...] }
+  },
   "alternates": { "/guide/foo": { "en": "/guide/foo", "zh": "/zh/guide/foo" } }
 }
 ```
 
-- sidebar 集合成员判定按**基名**映射（`sidebar.collections: ["docs"]` 命中 `docs@zh`），
-  per-locale 各建树（buildSidebar 每语言一跑，输入 = 该 locale 的 pages）。
+  `lang` = code（`<html lang>` / hreflang 值）；`root` = 该语言着陆 URL（切换器无配对时的
+  回退、顶栏 logo 链接）；`site` = `locales[].site` 覆盖否则顶层 site。`nav` / `head`
+  R1 只有站点级一份（per-locale 覆盖 = R2）。
+- **分语言建树**（`buildSiteData`）：sidebar 集合成员判定按**基名**（`sidebar.collections:
+  ["docs"]` 命中 `docs@zh`），每种语言各跑一次 `buildSidebar`，输入 = 该语言的 pages。
+  一棵树只装一种语言的页面，所以各语言的树**同形**：侧边栏的结构按 store id（跟内容
+  目录）、链接按路由——语言前缀和 `route.prefix` 一样只改链接、不加分组层级。某语言
+  的根 `index` 是该语言的着陆页（zh 树的首页链到 `/zh`）。
 - **alternates**：集合侧按 `基名 + entry id` 分组、用户页侧按剥 locale 后的相对路径
-  分组 → `route → { locale → route }`（仅双方都存在的 route 进表）。
-- page wrapper（per-entry 生成物）gen 期自知 locale：`flat=site.locales["zh"].flat`
-  （prev/next 邻居天然限制在同语言内）；虚拟模块 import 用展开名
-  `virtual:mp/content/docs@zh/<id>`。
+  分组 → `route → { locale → route }`（只在两种以上语言都存在时进表——缺译页没有条目）。
+- page wrapper（per-entry 生成物）gen 期自知 locale：`nav=neighbors("/zh/x",
+  site.locales["zh"].flat)`（prev/next 邻居天然限制在同语言内）；虚拟模块 import 用
+  展开名 `virtual:mp/content/docs@zh/<id>`。`neighbors(href, flat = site.flat)` 的缺省
+  参数让单语言站的包装源码保持原形。
 - urls.json = 全部 locale 路由（SSG 爬取清单）。
 
 ### 4.4 生成助手 `.markopress/i18n.js`（静态，一次生成，同 page-nav.js 模式）
 
 ```js
-export function localeOf(pathname)      // "/" 前缀段匹配 locales；无匹配 = defaultLocale
-export function pickSite(siteJson, locale) // locales[l]?.site ?? site 兜底
-export function switchTargets(siteJson, route) // 切换器数据：配对 or locale 根
+import site from "./site.json"          // 数据经模块 import，文件内容永不变化
+export function localeOf(pathname)      // 首个路径段 ∈ site.locales 即该语言；否则 defaultLocale
+export function switchTargets(pathname) // [{ code, label, current, href }]：配对页 or locale 根
 ```
+
+只在声明了 i18n 的站点生成（撤掉声明即清残留）；生成的布局与 404 包装 import 它。
 
 ### 4.5 布局与 `<html lang>`（决策 G 的证据链）
 
@@ -168,57 +198,76 @@ export function switchTargets(siteJson, route) // 切换器数据：配对 or lo
   `_content/+layout.marko` 保持静态（文件内容不变 = 死锁纪律不破），内联
   `<const/locale = localeOf($global.url.pathname)>` 后把 `lang`/per-locale `tree`/`site`
   传给 `<mp-layout>`。dev（真实请求）与 SSG（逐 URL 渲染）同一条代码路径。
-- **mp-layout 契约扩展**（AGENTS-themes.md 同步改）：`<html lang=(input.lang ?? "en")>`
-  一个属性 + `tree`/`site` 语义改为「当前语言的数据」。外部主题可忽略 lang（缺省 en）。
-- **404 免费跟随**：notFound 包装经 router 渲染，未知 URL `/zh/xxx` 的 `$global.url`
-  含 `/zh` 前缀 ⇒ 404 页自动出 zh 侧边栏与 lang（404 正文仍只有默认语言一份，§6 边界）。
+- **mp-layout 契约扩展**（AGENTS-themes.md 同步改）：新增三个可选输入 `lang?`（→
+  `<html lang=input.lang>`）、`home?`（顶栏 logo 链接 = 当前语言着陆 URL，缺省 `/`）、
+  `languages?`（切换器数据，见 §1.3）；`tree` / `site` 的语义改为「当前语言的数据」。
+  **`lang` 未知时不输出属性**（Marko 对 undefined 属性值的既有行为），而不是初稿的
+  `?? "en"`——单语言站点的 `<html>` 逐字节不变，也不会给中文单语言站猜出一个
+  `lang="en"`。外部主题可以全部忽略。
+- **404**：正文只有默认语言一份（locale 目录里的 `404.md` 在装配期 fail fast，报错指明
+  文件与改法）。404 包装与布局走同一条渲染期推导，但**静态产物里 `404.html` 只渲染一次**
+  （URL `/404`）⇒ 默认语言外壳；托管方对所有未知 URL 都服务这同一份文件。「zh URL 的
+  404 出 zh 外壳」只在服务端真的渲染未知 URL 时成立（markopack dev 对未知路由返回空
+  404 body，是既有行为），对静态托管不成立——初稿的这条表述作废。
 - hreflang `<link rel="alternate">`（R2）：布局渲染期查 `alternates[$global.url.pathname]`
   即可，同机制零新通道；`x-default` = 默认语言。og:locale 同（R2）。
 
 ### 4.6 内置三件与插件面
 
 - **urlOf**（PluginCtx）：认展开名（`urlOf("docs@zh", id)` → `/zh/...`，prefix 通道现成）。
-- **rss**：默认只出默认语言集合（展开名过滤，一行）；`locale` 选项后置。
+- **rss**：缺省（未写 `collections`）只出默认语言——一份 feed 一种语言；显式列出展开名
+  （`collections: ["docs@zh"]`）= 要该语言。`locale` 选项后置。
 - **sitemap**：全 locale URL 进表（它们都是 canonical）；hreflang alternates R2。
-- **search**：R1 索引全部 locale（混语言结果是已知边界，§6）；R2 按 locale 分索引 +
-  查询期按当前前缀过滤。
-- 插件看到 `config.collections` 含展开名——内置三件如上适配；第三方插件文档标注
-  「多语言站的集合名带 `@<locale>` 后缀，按前缀识别」。
+- **search**：`collections: ["docs"]` 按**基名**命中展开名 ⇒ R1 索引全部语言（混语言
+  结果是已知边界，§6）；R2 按 locale 分索引 + 查询期按当前前缀过滤。
+- 插件看到 `config.collections` 含展开名 + `PluginCtx.i18n`（设置；未声明 = undefined）。
+  内置三件**只用这两样**识别语言（`src/builtins/locale.ts`：`localeSuffix` / `baseNameOf`），
+  不 import 引擎内部的集合映射——与第三方插件同一条路，内置件继续当插件契约的诚实性
+  试纸。第三方插件文档标注「多语言站的集合名带 `@<locale>` 后缀（默认语言保持原名），
+  按 `ctx.i18n.locales` 识别」。
 
 ### 4.7 类型与运行时 API
 
-- `content.d.ts` / `virtual.d.ts` 按展开名机械生成（`docs@zh` 命名空间）。
-- `getCollection("docs")` = 默认语言 store（R1）；`getCollection("docs", "zh")` 形态后置
+- `content.d.ts` 按展开名机械生成，schema 推断映射回基名：`'docs@zh': InferEntrySchema<'docs'>`
+  （用户 config 的类型里没有展开名；`getCollection("docs@zh")` 可用且带类型）。
+- `getCollection("docs")` = 默认语言 store（R1）；`getCollection(name, locale)` 形态后置
   （官网侧边栏/正文都不经它，不急）。
 
 ## 5. 失效与增量语义（全部复用既有机械）
 
 | 事件 | 路径 | 新代码 |
 |---|---|---|
-| 任一语言 md 编辑 | watcher → 最深 watchDir 匹配 → 该 locale 集合 syncFile O(1) → 单虚拟模块失效 | watchDir 深度匹配（§4.1 检查点） |
-| slug 增删（任一语言） | 单个 +page.marko + site.json 重写 | 无（pages 带 locale 后自动） |
+| 任一语言 md 编辑 | watcher 只盯最外层目录 → `syncFile` 交给全部 loader → 只有该 locale 集合的 glob loader 认领 → 单虚拟模块失效 | watch 去嵌套（`outermostDirs`） |
+| slug 增删（任一语言） | 单个 +page.marko + site.json 重写（只有该语言的 tree/flat 变） | 无（pages 带 locale 后自动） |
 | locales 配置变更 | config digest → clearAll 全量重建 | 无 |
 | locale 目录中途新建 | **需重启**（en 侧负向 pattern 双保险不误收） | 无 |
 
 ## 6. 边界与已知限制（R1 期如实记录）
 
-1. **404 单页**：marko-run NotFound 是根特例，只有默认语言正文；zh URL 的 404 出 zh
-   chrome（§4.5）但正文是默认语言。
+1. **404 单页**：marko-run NotFound 是根特例，正文与外壳都只有默认语言一份——静态
+   产物里 `404.html` 对所有未知 URL（含 `/zh/...`）相同（§4.5）。
 2. **搜索混语言**（R1）：索引全 locale，结果可能跨语言；R2 分索引。
 3. **非 glob 集合 + i18n**：fail fast（strapi/自定义 loader 的 locale 面 = R3）。
 4. **会话中途新建 locale 目录**：需重启 dev。
-5. **`pages/<locale>/404.marko`**：不支持，扫描期 warn。
+5. **`pages/<locale>/404.marko`**：不支持，落成普通页 + generateRoutes 期 warn。
 6. **主题 UI 字符串**（搜索占位符等）：R1 仅 en（硬编码现状），R2 字典化。
+7. **nav / head 只有站点级一份**：顶栏 nav 链接与 head 条目不随语言变（自己写 `/zh/...`
+   链接可以）；per-locale 覆盖、hreflang = R2。
+8. **一个站点只有一份 feed**：rss 的路径（`/rss.xml`）与数据名（`rss`）是写死的，声明两个
+   rss 实例不会报错而是互相覆盖（最后一个赢）。所以 R1 只能出默认语言的 feed；要按语言
+   出 feed 需要插件支持自定义 path / 数据名（未做）。
+9. **用户页不随语言换外壳**：`pages/zh/x.marko` 与其它用户页一样默认裸渲染，只进配对表。
 
 ## 7. 分期与验收
 
-- **R1（官网双语可跑）**：I18nSettings + 集合展开 + 用户页 locale 目录 + gen-routes
+- **R1（官网双语可跑）——已实现**：I18nSettings + 集合展开 + 用户页配对 + gen-routes
   （site.json locales/alternates、per-locale sidebar/flat）+ i18n.js 助手 + 生成布局
-  渲染期 locale + mp-layout `lang` + docs 主题切换器 + rss 默认语言过滤。
-  **验收**：dogfood 站 `content/`（en）+ `content/zh/`（guide 全量镜像）+ `pages/`
-  landing 双语——dev `/guide/...` 与 `/zh/guide/...` 侧边栏/lang/切换器各自正确、缺译
+  渲染期 locale + mp-layout `lang` / `home` / `languages` + docs 主题切换器 + rss 默认
+  语言过滤 + watcher 去嵌套。落地与验证记录见 §10。
+  **验收口径**：dev `/guide/...` 与 `/zh/guide/...` 侧边栏/lang/切换器各自正确、缺译
   页切换器回退 `/zh`、md 编辑 O(1) 热更不串语言；build 产物双树齐全、`<html lang>`
-  逐页正确、`pnpm --filter markopress test` 全绿（新增展开/配对/localeOf 单测）。
+  逐页正确；单语言站点（dogfood）生成物与产物逐字节不变；
+  `pnpm --filter markopress test` 全绿（`tests/i18n.test.ts` 40 条）。
 - **R2（SEO 与体验补全）**：sitemap hreflang + x-default、og:locale/head per locale、
   search 分 locale、主题 UI 字符串字典、per-locale nav 覆盖。
 - **R3（留门项，按需排期）**：locale 过滤构建（nanodoc 双产物形态——预期 = 一份单
@@ -237,8 +286,54 @@ export function switchTargets(siteJson, route) // 切换器数据：配对 or lo
 
 ## 9. 测试计划
 
-- **engine 单测**：i18n 归一化校验（code 规则/重复/default 缺失）；集合展开（en 负向
-  pattern、zh base 重写、prefix 组合、非 glob fail fast）；alternates 计算（集合侧 +
-  用户页侧 + 缺译剔除）；`localeOf`（根/前缀/未知路径回退）；userPages 扫描（locale
-  目录、`zh/index` → `/zh`、locale 目录 404 warn）。
-- **dogfood 验收**：§7 R1 清单 + Playwright 手测（切换器往返、暗色/移动端不回归）。
+- **engine 单测**（`tests/i18n.test.ts`，R1 已落地）：i18n 归一化校验（code 规则/原型名/
+  重复/default 缺失/未声明 = undefined）；集合展开（en 负向 pattern、zh base 重写、
+  prefix 组合、`route:false`、目录缺失跳过、非 glob / `@` / 撞车 fail fast）+ **真实
+  sync 与增量事件归属**（zh 文件事件只认领 `docs@zh`、根目录事件只认领 `docs`）；
+  分语言建树（同形、链接前缀、顶层 = 默认语言、单语言六键不变、基名成员判定）；
+  alternates（集合侧 + 用户页侧 + 缺译剔除）；`userPageLocale`；生成模板的 i18n 分支与
+  单语言原形；静态助手求值（`localeOf` / `switchTargets` / `neighbors` 的 flat 参数）；
+  内置三件的语言处理（含未声明 i18n 行为不变的对照）；watcher 去嵌套。
+  `tests/route-prefix.test.ts` 锁定侧边栏「结构按 id、链接按 route」与分语言树同形。
+- **端到端**（R1 已做，§10）：临时 en + zh 站点的 gen / build / dev 增量；dogfood 单语言
+  站逐字节比对。
+- **待做**：Playwright 手测（切换器往返、暗色/移动端不回归）——官网接入时做。
+
+## 10. 实现记录（R1，2026-11-29）
+
+与初稿的出入（设计 → 实现，及原因）：
+
+| 初稿 | 实现 | 原因 |
+|---|---|---|
+| watcher 事件按**最深 watchDir** 归属路由（drain 分流） | 只盯最外层目录 + 不做归属路由（glob loader 自带判定） | 写最深匹配前先验证：两份嵌套 watcher 才是真问题（事件翻倍）；归属早已由 loader 的 base 相对路径 / 负向 pattern 保证，多一层路由是重复机制 |
+| `<html lang=(input.lang ?? "en")>` | `lang=input.lang`，未知不输出属性 | 逐字节不变 + 不给单语言站猜语言 |
+| locale 目录 404 在路由前缀校验里炸 | 装配期 fail fast，报错指明文件与改法 | 同一个错误，早报且可动作 |
+| site.json `locales[l]` 只有 `lang`/`site` | 加 `label` / `root` | 切换器显示名与回退目标需要；不带数据就得让模板硬编码 |
+| `pickSite(siteJson, locale)` | 删掉；生成的布局直接读 `site.locales[locale].site` | 多一个助手没有换来任何复用 |
+| `switchTargets(siteJson, route)` | `switchTargets(pathname)`，助手自己 import site.json | 同 page-nav.js 模式：数据走模块图，调用方只传 URL |
+| `user-pages.ts` 改 `scanUserPages` 认 locale | `user-pages.ts` 零改动 | `pages/zh/x.marko` 本来就落 `/zh/x`；locale 只在配对表需要 |
+| glob loader 加 `options` 字段 | `globOptions(loader)`（WeakMap 登记） | Loader 契约形状不动 |
+| 404「zh URL 出 zh 外壳」 | 静态产物只有默认语言外壳 | `404.html` 只渲染一次；初稿忽略了静态托管的服务方式 |
+| `content.d.ts` 按展开名生成 | 展开名的 schema 推断映射回基名 | 用户 config 类型里没有 `docs@zh`，直接引用会编译失败 |
+
+验证证据（实现当日）：
+
+- `tsc --noEmit` 干净；`vitest run` 235/235（原 195 + i18n 40），连跑三次稳定。
+- **单语言站零影响**：dogfood 站生成物 17 个文件与 R1 前逐字节相同（唯一变化 =
+  `page-nav.js` 一次性加了 flat 缺省参数与注释）；全量 build 产物 71 个文件，70 个
+  逐字节相同，剩下的 `showcase.html` 只差 Marko 每次构建都变的 resume id。`i18n.js`
+  不生成，`<html>` 无 `lang`，无切换器标记。
+- **en + zh 临时站点**（en：index / guide / guide/intro / changelog / 404；zh：前三页的
+  镜像 + 用户页）：build 12 个 URL 全部成功；`<html lang>` 逐页正确；en 侧边栏
+  `/ /changelog /guide /guide/intro`、zh 侧边栏 `/zh /zh/guide /zh/guide/intro`（同形）；
+  prev/next 不跨语言（`/zh → /zh/guide → /zh/guide/intro`）；顶栏 logo 在 zh 页链到
+  `/zh`、站名取 `site` 覆盖；切换器在配对页互链、在缺译页 `/changelog` 回退 `/zh`；
+  rss 只有 en、sitemap 全量、搜索索引含 `docs@zh/*`；`content.d.ts` 的 `docs@zh`
+  映射到 `docs` 的 schema。dev：改 zh 文件只更新 1 个内容模块且 en 页不变（反之
+  亦然）；新增中文页后只有 zh 侧边栏多出链接。
+- 端到端抓到的一个真问题：切换器 `<if=a && b > 1>` 在 Marko 简洁模式里 ` > ` 有歧义，
+  编译器拒绝——而错误在主题文件里，**所有 docs 主题站点都会构建失败**（单测全绿发现
+  不了）。已改为 `<if=(…)>`。教训：主题模板的改动必须跑一次真实 build。
+
+已知遗留（不在 R1）：§6 第 7–9 条；内置 rss / search 把 `404` 这个 entry 当普通页
+处理（feed 里有 Not Found、索引里有 404 页）——单语言站就如此，与 i18n 无关，待单独修。

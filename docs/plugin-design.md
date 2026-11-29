@@ -71,14 +71,21 @@ export interface PluginCtx {
   store: MutableStore;                                  // 只读消费（values / get）
   config: ContentConfig;
   render(entry: DataEntry): Promise<RenderedMarkdown>;  // 共享渲染实例 ⇒ digest 缓存复用
-  urlOf(collection: string, id: string): string;        // 从 gen-routes 的 routeFor 抽出共用
+  urlOf(collection: string, id: string): string | null; // 从 gen-routes 的 routeFor 抽出共用；route:false 的集合 = null
   setData(name: string, value: unknown): Promise<void>; // → plugin-data + virtual:mp/plugin/<name>
+  i18n?: I18nSettings;                                  // 多语言站点的设置（未声明 i18n = undefined）
 }
 
 export interface ContentChange {
   changed: Array<{ collection: string; id: string }>;
   removed: Array<{ collection: string; id: string }>;
 } // undefined = 全量（启动 / config 变更后）
+
+// 多语言站点（docs/i18n-design.md §4.6）：config.collections 含展开名——默认语言保持用户
+// 声明的名字（docs），其余语言带 "@<code>" 后缀（docs@zh）。插件只凭 ctx.i18n.locales +
+// 这个约定识别语言（内置 rss / search 的做法：src/builtins/locale.ts），没有别的面：
+// 按「每种语言一份」产出的插件（feed 类）缺省只出默认语言；按集合名筛选的选项按基名命中。
+```
 
 export interface HandlerRoute {
   path: string;           // 如 "/sitemap.xml"；v0 须为无参数路由

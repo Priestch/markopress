@@ -9,11 +9,14 @@
 
 - `src/content.ts`：ensureSynced 单例（装载 store/meta → sync → typegen → 插件注册/通知）
 - `src/plugins.ts`：MarkoPressConfig 类型 + 插件机制（setData / staticData / routes / slots / contentSynced / pageData / transformBody）
-- `src/gen-routes.ts` + `user-pages.ts`：三源路由表（store 投影 + app 根 pages/ 用户页 + 插件 handler；三源 URL 撞车 gen 期 fail fast）+ sidebar 派生（并入 site.json）
-- `src/markopress-plugin.ts`（Vite）/ `src/rspack-*.ts`（Rspack 双胞胎）：虚拟模块解析 + watcher 失效 + build
+- `src/i18n.ts`：i18n 装配层（集合展开 / 配对表 / 静态助手 `i18n.js` 的源码）——内容层不认
+  i18n，展开只是换 base/pattern 重建 glob loader；设计与实现记录 `docs/i18n-design.md`
+- `src/gen-routes.ts` + `user-pages.ts`：三源路由表（store 投影 + app 根 pages/ 用户页 + 插件 handler；三源 URL 撞车 gen 期 fail fast）+ sidebar 派生（并入 site.json；i18n 下按语言分树）
+- `src/markopress-plugin.ts`（Vite）/ `src/rspack-*.ts`（Rspack 双胞胎）：虚拟模块解析 + watcher 失效 + build（两路共用 `src/watch-dirs.ts` 的嵌套去重）
 - `src/content-modules.ts`：虚拟模块源码唯一来源（两后端共用，别在一侧另写）
 - `src/ssg.ts`：config.ssg.urls → adapter-static Options.urls（参数路由枚举）
-- `src/builtins/`：rss / sitemap / search（与第三方 markopress-plugin-* 同形）
+- `src/builtins/`：rss / sitemap / search（与第三方 markopress-plugin-* 同形；`locale.ts`
+  = 认多语言展开集合名的约定——只用 PluginCtx.i18n，不碰引擎内部映射）
 - `tags/`：`<mp-image>` 两条路——服务端数据驱动（server import + await）与
   编译期字面量 transform（tag transform → `virtual:mp/image/…`，详见 images 设计文档）；
   `<mp-search>` 的输入法纪律：**键盘 handler 第一行必须是
@@ -47,6 +50,15 @@ taglib**——插件 UI 槽位接线（如 `<@search><mp-search/></@search>`）�
 - 写文件前比对内容（write-if-changed），避免无效 watcher 抖动
 - `$!{html}` 等插值不得出现在模板根级的裸行（concise mode 解析成 custom tag），
   必须包在显式开闭标签内
+- **简洁模式里含 `>` 的表达式必须加括号**：`<if=a && b > 1>` 的 ` > ` 被当成标签结束，
+  编译失败（2026-11-29 切换器实测：错误在主题文件里 ⇒ 所有站点构建失败，而单测全绿）
+  ——写 `<if=(…)>`；**生成模板 / 主题模板的改动必须跑一次真实 build** 才算验证
+- **侧边栏结构按 store id、链接按 route**：`route.prefix` 与 i18n 语言前缀只改链接，
+  不加分组层级（喂 route id 会让带前缀的集合多出一层，分语言的侧边栏就不同形）；
+  一个目录的 `index` 槽位按集合先到先得
+- i18n 站点的布局仍然静态：语言渲染期从 `$global.url.pathname` 推导
+  （`<const/locale=(localeOf(…))>`），site.json 按语言各有一棵 tree/flat，页面包装的
+  prev-next 传本语言的 flat——未声明 i18n 的生成物逐字节不变（有比对，别破）
 - per-page `<title>` = postbuild HTML 补写（`src/patch-titles.ts`；marko-run 无
   head 通道）：rspack 在 rspack-build.ts 收尾，vite 走 build:vite 串联脚本
   （adapter 爬取晚于一切 Vite 钩子）；dev 期显示站名 = 已知边界
@@ -62,5 +74,6 @@ md 编辑 → O(1) `syncer.syncFile`（fileToId 映射定位）→ 只失效该 
 → full-reload，**routes 目录零写入**；slug 增/删才产生单个 `+page.marko` 事件
 （「再生成 × re-walk」是核心机制）；config 变更 → resetSynced 全量重建；插件
 `contentSynced(changed)` 批末后台入队（进程级单飞链），plugin-data 落盘走模块
-图/原生 watcher 失效，同样不碰 routes 目录；watcher 监听所有 loader 声明的
-`watchDirs`。
+图/原生 watcher 失效，同样不碰 routes 目录；watcher 监听 loader 声明的 `watchDirs`
+里**最外层**的目录（嵌套的 base——i18n 展开的 `content/` 与 `content/zh/`——只盯外层，
+`src/watch-dirs.ts`；事件照旧交给全部 loader，由各自 `handleFileChange` 认领）。
