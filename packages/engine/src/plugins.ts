@@ -58,7 +58,11 @@ export interface PluginCtx {
   /** 只读消费（values / get）；写路径归 loader 管线，插件不写 store */
   store: MutableStore;
   config: ContentConfig;
-  /** 共享渲染实例（与页面渲染共用 digest 缓存——不得各建管线） */
+  /**
+   * 共享渲染实例（与页面渲染共用 digest 缓存——不得各建管线）。纯数据 entry（无 body）
+   * 返回空 segments/headings（与页面模块同语义，src/entry-render.ts）；有 body 但没有
+   * 渲染器的 contentType 才抛错
+   */
   render(entry: DataEntry): Promise<RenderedMarkdown>;
   /** entry id → URL，与 gen-routes 的路由派生同源（不得各自实现，会漂移）。
    *  route: false 的集合返回 null——调用方（内置三件等）跳过 null（无 URL 的

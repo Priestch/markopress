@@ -240,3 +240,24 @@ chatdoc 主站 guide 迁移牵出：loader 的 data 映射写死 pdflux-changelo
   chatdoc guide（fields: type/order/parents/seo，URL 派生依赖 parents 链 +
   order 排序）。
 - 测试 +2（投影摊平/strip、未传 fields 默认集不变），引擎 186 全绿。
+
+## 2026-11-30：下游反馈第二批（C1–H1）
+
+下游转来的六条反馈，当日逐项在隔离夹具实跑核实（HEAD 7d19630 = markopress@0.3.0）：
+**六项全部存在**。一项一议（方案对齐 → 评估 → 修复），状态随修随更。
+
+| # | 反馈 | 根因 | 状态 |
+|---|---|---|---|
+| C1 | `search()` 对 data-only 集合报错，阻塞 ⌘K | `ctx.render` 对无 body entry 抛错（11-13 只修了页面模块那处），search 整轮中止且 build 仍 exit 0；全量轮失败后 `index` 留下空壳，后续增量把残缺索引当完整产物写出去 | **已修**：`ctx.render` 无 body 返回空结果（判定抽到 `src/entry-render.ts`，两处共用）+ search 全量轮「建完再提交」；dogfood 改回 `search()` |
+| D1 | 插件失败不阻断 build | `runContentSynced` 逐插件吞错；与本文档 §4「build 硬失败」相反 | 待修 |
+| E1 | sitemap 不含自定义页 | 只遍历集合 × urlOf；`/404` 反而被收进去 | 待修 |
+| F1 | 自定义页拿不到插件槽位 | 槽位接线只在 `_content/+layout.marko`；404 包装同样没接 | 待修 |
+| G1 | 撤掉插件后 `plugin-data/` 不清理 | `writePluginData` 只写不删（是 D1「静默上旧数据」的前提） | 待修 |
+| H1 | 两处文档对 taglib 发现机制描述相反 | 探测只认模板就近 package 的 deps/peer/dev，不跨包；`AGENTS-themes.md`「主题直接可用」只对内置主题成立 | 待修 |
+
+清单外、同批发现（发布面，建议优先于 C1–H1）：npm `markopress@0.3.0` 的
+`tags/mp-search.marko` 动态 import `../src/builtins/search-options.ts`、
+`tags/mp-image.marko` server import `../src/images.ts`，而发布包 `files` 不含 `src`
+（tarball 已确认）。发布形态下搜索面板永远「索引尚未就绪」（build 绿——rspack 把解析
+失败的动态 import 换成抛错桩，被 `loadEngine` 的 catch 吃掉）；动态 src 的 `<mp-image>`
+直接 Module not found。`docs/release.md` 的冒烟配置不带插件/图片，测不出。

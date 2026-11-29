@@ -2,6 +2,9 @@
 // 往返是双端契约：loadJSON 需要与服务端相同的 options（含 tokenize 函数，不经 JSON 传递）。
 import { describe, expect, it } from "vitest";
 import MiniSearch from "minisearch";
+import type { DataEntry } from "../src/content/index.ts";
+import type { MarkdownRenderer } from "../src/markdown/index.ts";
+import { renderEntry } from "../src/entry-render.ts";
 import { buildSearchDocs, htmlToText, search } from "../src/builtins/search.ts";
 import { SEARCH_OPTIONS, tokenize, type SearchDoc } from "../src/builtins/search-options.ts";
 
@@ -205,5 +208,67 @@ describe("search() plugin", () => {
       button: "Search",
       empty: "Nothing found",
     });
+  });
+
+  // —— 下游反馈 C1（2026-11-30）：带路由的 data-only 集合让索引整轮失败 ——
+
+  it("data-only entry（无 body）不中止索引：走真实 ctx.render 语义，空正文切不出节文档", async () => {
+    // makeCtx 的假 render 永远成功，测不出这条——换成 ctx.render 的真实实现 + 渲染器替身
+    const { ctx, values, written } = makeCtx();
+    const renderer: MarkdownRenderer = {
+      async render({ body }) {
+        return { segments: [{ type: "html", html: `<h2 id="s">section</h2><p>${body}</p>` }], headings: [] };
+      },
+      cacheHits: 0,
+    };
+    ctx.render = (entry) => renderEntry(entry as DataEntry, renderer);
+    values.docs = [
+      { id: "a", slug: "a", data: { title: "Alpha" }, body: "alpha body", title: "Alpha", contentType: "text/markdown" },
+      { id: "meta", slug: "meta", data: { title: "Meta only" } }, // 纯数据 entry（集合带路由）
+    ];
+    const plugin = search({ collections: ["docs"] });
+
+    await plugin.contentSynced(ctx, undefined);
+
+    expect(written).toHaveLength(1);
+    expect(written[0].name).toBe("search");
+    const payload = written[0].value as { index: { documentCount: number } };
+    expect(payload.index.documentCount).toBe(1); // 只有 a 的一节；meta 无正文、不进索引
+  });
+
+  it("全量轮中途失败不留半成品索引：之后的增量轮重走全量，而不是只加被改的页", async () => {
+    const { ctx, values, written } = makeCtx();
+    values.docs = ["a", "b", "c"].map((id) => ({
+      id,
+      slug: id,
+      data: { title: id },
+      body: `${id} body`,
+      title: id,
+      contentType: "text/markdown",
+    }));
+    const render = ctx.render;
+    let broken: string | undefined = "b"; // 这一条渲染失败（任何原因）
+    ctx.render = async (entry) => {
+      if (entry.id === broken) throw new Error(`render failed for ${String(entry.id)}`);
+      return render(entry);
+    };
+    const plugin = search({ collections: ["docs"] });
+    const editA = { changed: [{ collection: "docs", id: "a" }], removed: [] };
+    const documentCount = (value: unknown) =>
+      (value as { index: { documentCount: number } }).index.documentCount;
+
+    // 全量轮失败：不写盘
+    await expect(plugin.contentSynced(ctx, undefined)).rejects.toThrow("render failed for b");
+    expect(written).toHaveLength(0);
+
+    // 原因未消除时来了改动：同样失败、同样不写盘（不会出现「看似恢复」的残缺索引）
+    await expect(plugin.contentSynced(ctx, editA)).rejects.toThrow("render failed for b");
+    expect(written).toHaveLength(0);
+
+    // 原因消除后的下一次改动：完整重建（a/b/c 各一节），不是只有 a
+    broken = undefined;
+    await plugin.contentSynced(ctx, editA);
+    expect(written).toHaveLength(1);
+    expect(documentCount(written[0].value)).toBe(3);
   });
 });

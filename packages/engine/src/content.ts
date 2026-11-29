@@ -31,6 +31,7 @@ import {
 import { expandCollections, type CollectionLocale } from "./i18n.ts";
 import { ENGINE_PACKAGE_ROOT, ROOT } from "./paths.ts";
 import { generateVirtualTypes } from "./virtual-types.ts";
+import { renderEntry } from "./entry-render.ts";
 import {
   assertNoLiteralSecrets,
   enqueueContentSynced,
@@ -312,14 +313,9 @@ async function setup(): Promise<SyncedContent> {
   const pluginCtx: PluginCtx = {
     store,
     config,
-    async render(entry) {
-      if (entry.contentType !== "text/markdown" || entry.body === undefined) {
-        throw new Error(
-          `[markopress] no renderer for contentType ${String(entry.contentType)} ("${entry.id}")`,
-        );
-      }
-      return renderer.render({ digest: entry.digest ?? entry.id, body: entry.body });
-    },
+    // 纯数据 entry（无 body）= 没有渲染对象 ⇒ 空 segments/headings（与页面模块同语义）；
+    // 有 body 但无渲染器仍 fail fast——判定只住 entry-render.ts 一处
+    render: (entry) => renderEntry(entry, renderer),
     // urlOf = 三件内置（rss/sitemap/search）URL 的单一出口：route.prefix 在此拼前
     // （远端 loader 同样受益——prefix 是 config 层路由关切，与 loader 是谁无关）；
     // route: false 的集合返回 null——调用方跳过（无 URL 的聚合条目没有意义）

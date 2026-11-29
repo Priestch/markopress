@@ -70,7 +70,8 @@ export interface MarkoPressPlugin {
 export interface PluginCtx {
   store: MutableStore;                                  // 只读消费（values / get）
   config: ContentConfig;
-  render(entry: DataEntry): Promise<RenderedMarkdown>;  // 共享渲染实例 ⇒ digest 缓存复用
+  render(entry: DataEntry): Promise<RenderedMarkdown>;  // 共享渲染实例 ⇒ digest 缓存复用；
+                                                        // 纯数据 entry（无 body）⇒ 空 segments/headings（src/entry-render.ts）
   urlOf(collection: string, id: string): string | null; // 从 gen-routes 的 routeFor 抽出共用；route:false 的集合 = null
   setData(name: string, value: unknown): Promise<void>; // → plugin-data + virtual:mp/plugin/<name>
   i18n?: I18nSettings;                                  // 多语言站点的设置（未声明 i18n = undefined）
