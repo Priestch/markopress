@@ -1,6 +1,6 @@
 {
   "name": "markopress",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "type": "module",
   "description": "基于 Marko 6 的内容框架引擎：md 即页面，dev/build/preview 一命令；内置 rss/sitemap/search 三件（VitePress/Astro 形态）",
   "license": "MIT",
