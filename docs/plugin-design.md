@@ -54,6 +54,7 @@ export interface MarkoPressPlugin {
   // —— 注册面（装配期求值一次，纯声明）——
   entryTypes?: Array<EntryType>;        // 并入 ContentSyncer 的 entryTypes（content.ts:70 现硬编码处）
   markdown?: Partial<MarkdownOptions>;  // remarkPlugins/rehypePlugins 按声明序拼接；标量后声明者赢
+  staticData?: Record<string, unknown>; // 键 = 模块名：装配期落盘 plugin-data/<name>.js，UI tag 可静态 import（§3）
 
   // —— 读路径（store 就绪后；dev 后台执行，不阻塞 ready）——
   contentSynced?(ctx: PluginCtx, changed?: ContentChange): Promise<void>;
@@ -94,6 +95,7 @@ export interface HandlerRoute {
 | 钩子 | 调用点（锚文件） | 时机 | 缓存 / 失效 |
 |---|---|---|---|
 | 注册面 | `content.ts setup()` | sync 前 | 装配期一次；config 变更 → resetSynced 重建 |
+| staticData | `content.ts setup()`（validateNamespace 之后） | sync 后、任何编译之前 | write-if-changed；只在 config 变更时可能重写 |
 | contentSynced | setup() 全量；applyContentChange 增量 | sync 完成后 | 插件自管（变更集驱动）；同插件串行排队 |
 | routes | `gen-routes.ts generateRoutes()` | 生成期一次 | write-if-changed；进 expected 集参与差集清理 |
 | transformBody / pageData | `content-modules.ts renderContentModule()` | 模块渲染时 | 按 entry digest × 插件链缓存 |
@@ -119,6 +121,10 @@ export interface HandlerRoute {
      plugin→plugin-data），落盘文件在编译图内 ⇒ 原生 watcher 失效（spike 已验证此失效路径）。
    handler 模块与主题组件都以此说明符取数——**插件包不感知 app 目录结构**，双后端同源。
    组件发现的前提见 §8 #4：包须声明为依赖 + marko.json 显式 `"tags-dir"`。
+   - **静态 import 的前提**：`setData` 的产物依赖内容，dev 下走 contentSynced 后台链，编译时
+     可能尚未落盘——消费端只能**动态** import（search 索引：首次打开才拉）。首帧就要的小件
+     （UI 文案等配置）走注册面的 `staticData`：同一目录、同一说明符，但装配期落盘，
+     编译前必存在，可以静态 import。
 
 ## 4. 管线时序（钩子触发点）
 
@@ -224,6 +230,12 @@ export function rss(opts: { collection: string; site: string; limit?: number }):
    tokenize 逐字切分（默认按标点/空白切，无空格语言整句变单 token 不可搜）。
 3. dev 已加载的索引可能滞后一轮 full-reload（contentSynced 批次末后台与虚拟模块失效的
    reload 有竞态）——刷新即新，v1 可带版本号驱动 UI 失效。
+4. **UI 文案走 `staticData`，索引走 `setData`**：`search({ lang, labels })` 的文案在装配期落盘
+   `plugin-data/search-ui.js`，`<mp-search>` 静态 import `virtual:mp/plugin/search-ui`；
+   索引仍懒加载。缺省中文；`lang`（BCP-47 主子标签）选内置词典（内置 zh/en，无词典的
+   语言回落中文并警告），`labels` 在词典之上逐键覆盖（`empty` 支持 `{query}` 占位）。
+5. 节文档带 `path`（h3 节 = 所在 h2 的标题；h2 节与引言为空，只存储不入索引），
+   `<mp-search>` 据此在结果里画「上位节 › 本节」面包屑。
 
 ## 6. 四纪律的落点（审计清单）
 

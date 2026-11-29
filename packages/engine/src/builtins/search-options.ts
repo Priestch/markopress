@@ -21,13 +21,16 @@ export interface SearchDoc {
   id: string;
   url: string;
   title: string;
+  /** 本节标题（h2 或 h3；首个标题前的引言为空串） */
   heading: string;
+  /** 祖先标题链（h3 节 = [所在 h2]；h2 节与引言为空）——结果里的面包屑，不入索引只存储 */
+  path: string[];
   text: string;
 }
 
 export const SEARCH_OPTIONS: MiniSearch.Options<SearchDoc> = {
   fields: ["title", "heading", "text"],
-  storeFields: ["url", "title", "heading"],
+  storeFields: ["url", "title", "heading", "path"],
   tokenize,
   searchOptions: { boost: { title: 4, heading: 2 }, prefix: true, fuzzy: 0.2 },
 };
