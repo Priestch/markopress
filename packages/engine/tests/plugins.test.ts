@@ -5,7 +5,13 @@
 //     该插件跳过、后续插件照跑；
 //   串行链（enqueueContentSynced）在 build 拒绝后必须存活——下一轮照常执行。
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { enqueueContentSynced, runContentSynced, type MarkoPressPlugin, type PluginCtx } from "../src/plugins.ts";
+import {
+  enqueueContentSynced,
+  runContentSynced,
+  runRoutesGenerated,
+  type MarkoPressPlugin,
+  type PluginCtx,
+} from "../src/plugins.ts";
 
 const setPhase = (value: string | undefined) => {
   if (value === undefined) delete process.env.MARKOPRESS_PHASE;
@@ -95,5 +101,50 @@ describe("enqueueContentSynced 串行链", () => {
       { changed: [], removed: [] },
     );
     expect(ran).toEqual(["next"]);
+  });
+});
+
+describe("runRoutesGenerated 失败语义（与 contentSynced 同款分流）", () => {
+  it("build：报错带插件名与钩子名、cause 挂原始错误，后续插件不跑", async () => {
+    setPhase("build");
+    const error = new Error("boom");
+    const ran: string[] = [];
+    const caught = await runRoutesGenerated(
+      [
+        { name: "gen", async routesGenerated() { ran.push("gen"); throw error; } },
+        { name: "after", async routesGenerated() { ran.push("after"); } },
+      ],
+      ctx,
+      [],
+    ).then(
+      () => undefined,
+      (e: Error & { cause?: unknown }) => e,
+    );
+    expect(caught?.message).toBe(
+      '[markopress] plugin "gen" routesGenerated failed — build aborted: boom',
+    );
+    expect(caught?.cause).toBe(error);
+    expect(ran).toEqual(["gen"]);
+  });
+
+  it("dev：日志降级——带插件名打一行日志，后续插件照跑", async () => {
+    setPhase("dev");
+    const errors: string[] = [];
+    const spy = vi.spyOn(console, "error").mockImplementation((m) => errors.push(String(m)));
+    try {
+      const ran: string[] = [];
+      await runRoutesGenerated(
+        [
+          { name: "gen", async routesGenerated() { ran.push("gen"); throw new Error("boom"); } },
+          { name: "after", async routesGenerated() { ran.push("after"); } },
+        ],
+        ctx,
+        [],
+      );
+      expect(ran).toEqual(["gen", "after"]);
+      expect(errors).toEqual(['[markopress] plugin "gen" routesGenerated failed: boom']);
+    } finally {
+      spy.mockRestore();
+    }
   });
 });

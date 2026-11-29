@@ -48,6 +48,15 @@ export interface HandlerRoute {
   verbs: Array<"GET" | "POST" | "PUT" | "DELETE" | "PATCH" | "HEAD" | "OPTIONS">;
 }
 
+/** routesGenerated 收到的路由表条目（三来源；URL 撞车在通知前已 fail fast） */
+export interface RouteInfo {
+  /** 页面 URL（"/guide/install"）；参数路由是模式串（"/blog/$slug"）——消费方按需跳过 */
+  path: string;
+  origin: "collection" | "user" | "plugin";
+  /** origin = collection 时的集合名 */
+  collection?: string;
+}
+
 /** 单文件增量的事件集（undefined = 全量；与 writeContentModules 的 scope 同形） */
 export interface ContentChange {
   changed: Array<{ collection: string; id: string }>;
@@ -105,6 +114,15 @@ export interface MarkoPressPlugin {
 
   // —— 产出面（生成期一次；产物 = 路由声明）——
   routes?(ctx: PluginCtx): Array<HandlerRoute>;
+
+  /**
+   * 生成期通知（generateRoutes 末尾，路由表定稿后）：三来源（集合投影 + 用户页 + 插件
+   * handler）的完整路由表。收集型消费（如 sitemap 的 URL 集）读这里，不要自行从 store
+   * 推导——并行推导会漂（下游反馈 E1：自定义页来源加进 gen-routes 时插件视野没有）。
+   * store 内容变化不触发本钩子（那是 contentSynced 的职责）；dev 下 generateRoutes
+   * 重跑的每一批都会触发（无变化的轮次由 write-if-changed 吸收）。
+   */
+  routesGenerated?(ctx: PluginCtx, routes: Array<RouteInfo>): Promise<void>;
 
   // —— 页面级（内容模块渲染时；按 entry digest 缓存）——
   /** 纯函数（body, entry) → body：改「文」。要时间戳等外部数据走 pageData */
@@ -537,14 +555,26 @@ export function validatePluginSlots(plugins: Array<MarkoPressPlugin>): void {
 // ── contentSynced 编排（全局单链：同插件串行、跨插件按声明序）──────────────
 
 /**
- * 串行执行插件的 contentSynced。失败语义（plugin-design §4，下游反馈 D1）：
- *   build = 硬失败——第一个出错的插件让整轮 reject，报错带插件名、原始错误挂 cause
- *   （此前逐插件吞错只打日志，坏插件的数据照样缺席/沿用旧文件，build 还 exit 0）；
- *   dev   = 日志降级——带插件名打日志，该插件本轮跳过，后面的插件照跑。
- * build / dev 由 MARKOPRESS_PHASE 区分（与图片管线同一个开关）。dev 启动的全量轮
- * 在 rspack-dev 置 phase 之前执行（prepare 内 await pluginsReady）——env 未设时按
- * dev 语义处理，恰是想要的行为。
+ * 插件钩子的失败分流（contentSynced / routesGenerated 共用；plugin-design §4，下游反馈 D1）：
+ *   build = 硬失败——返回待抛错误（报错带插件名、原始错误挂 cause）。此前逐插件吞错只打
+ *   日志，坏插件的数据照样缺席/沿用旧文件，build 还 exit 0；
+ *   dev   = 日志降级——带插件名打日志并返回 undefined，调用方继续跑下一个插件。
+ * build / dev 由 MARKOPRESS_PHASE 区分（与图片管线同一个开关）。dev 启动首轮在
+ * rspack-dev 置 phase 之前执行（prepare 内）——env 未设时按 dev 语义处理，恰是想要的。
  */
+function pluginHookFailure(plugin: MarkoPressPlugin, hook: string, error: unknown): Error | undefined {
+  const message = error instanceof Error ? error.message : String(error);
+  if (process.env.MARKOPRESS_PHASE === "build") {
+    return new Error(
+      `[markopress] plugin "${plugin.name}" ${hook} failed — build aborted: ${message}`,
+      { cause: error },
+    );
+  }
+  console.error(`[markopress] plugin "${plugin.name}" ${hook} failed: ${message}`);
+  return undefined;
+}
+
+/** 串行执行插件的 contentSynced（读路径：store 就绪后；同插件串行、跨插件按声明序）。 */
 export async function runContentSynced(
   plugins: Array<MarkoPressPlugin>,
   ctx: PluginCtx,
@@ -555,14 +585,28 @@ export async function runContentSynced(
     try {
       await plugin.contentSynced(ctx, changed);
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      if (process.env.MARKOPRESS_PHASE === "build") {
-        throw new Error(
-          `[markopress] plugin "${plugin.name}" contentSynced failed — build aborted: ${message}`,
-          { cause: error },
-        );
-      }
-      console.error(`[markopress] plugin "${plugin.name}" contentSynced failed: ${message}`);
+      const hard = pluginHookFailure(plugin, "contentSynced", error);
+      if (hard) throw hard;
+    }
+  }
+}
+
+/**
+ * 串行执行插件的 routesGenerated（生成期：generateRoutes 末尾、路由表定稿后）。
+ * 失败语义与 contentSynced 同款（pluginHookFailure）：build 硬失败、dev 日志降级。
+ */
+export async function runRoutesGenerated(
+  plugins: Array<MarkoPressPlugin>,
+  ctx: PluginCtx,
+  routes: Array<RouteInfo>,
+): Promise<void> {
+  for (const plugin of plugins) {
+    if (!plugin.routesGenerated) continue;
+    try {
+      await plugin.routesGenerated(ctx, routes);
+    } catch (error) {
+      const hard = pluginHookFailure(plugin, "routesGenerated", error);
+      if (hard) throw hard;
     }
   }
 }

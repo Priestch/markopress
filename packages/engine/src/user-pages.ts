@@ -98,6 +98,8 @@ export interface MergeResult {
   /** 用户 404 页存在（包装已落 routes 根）——调用方据此把 +404.marko 并入根级
    *  期望集，用户撤走 404 时根级差集清理才能接管（见 gen-routes） */
   hasNotFoundPage: boolean;
+  /** 本轮扫描到的用户页全量——gen-routes 攒 routesGenerated 路由表（origin = "user"） */
+  pages: Array<UserPage>;
 }
 
 /**
@@ -151,5 +153,5 @@ export function mergeUserPages(pagesDir: string, routesDir: string, taken: Taken
       }
     }
   }
-  return { written, removed, hasNotFoundPage };
+  return { written, removed, hasNotFoundPage, pages };
 }

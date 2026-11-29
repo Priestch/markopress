@@ -62,6 +62,9 @@ export interface MarkoPressPlugin {
   // —— 产出面（生成期一次；产物 = 路由声明）——
   routes?(ctx: PluginCtx): Array<HandlerRoute>;
 
+  // —— 产出面（生成期，路由表定稿后；产物 = 数据模块）——
+  routesGenerated?(ctx: PluginCtx, routes: Array<RouteInfo>): Promise<void>;
+
   // —— 页面级（内容模块渲染时；按 entry digest 缓存）——
   transformBody?(body: string, entry: DataEntry, ctx: PluginCtx): Promise<string>;
   pageData?(entry: DataEntry, ctx: PluginCtx): Promise<Record<string, unknown>>;
@@ -96,6 +99,13 @@ export interface HandlerRoute {
   // 打包器的动词自动发现（spike 时两路机制曾分歧：Vite=AST、markopack=源码
   // 正则；markopack 后续 f99ddb6 已统一为 AST，§8 #2——分歧消除，设计不变）
 }
+
+/** routesGenerated 收到的路由表条目（三来源；URL 撞车在通知前已 fail fast） */
+export interface RouteInfo {
+  path: string;                                    // 页面 URL；参数路由是模式串（"/blog/$slug"）
+  origin: "collection" | "user" | "plugin";
+  collection?: string;                             // origin = collection 时
+}
 ```
 
 各钩子的调用点与时机：
@@ -106,6 +116,7 @@ export interface HandlerRoute {
 | staticData | `content.ts setup()`（validateNamespace 之后） | sync 后、任何编译之前 | write-if-changed；只在 config 变更时可能重写 |
 | contentSynced | setup() 全量；applyContentChange 增量 | sync 完成后 | 插件自管（变更集驱动）；同插件串行排队 |
 | routes | `gen-routes.ts generateRoutes()` | 生成期一次 | write-if-changed；进 expected 集参与差集清理 |
+| routesGenerated | `gen-routes.ts generateRoutes()` 末尾 | 路由表定稿后（build 一次；dev 每个触发 generateRoutes 的批次） | 插件自管；失败语义同 contentSynced（build 硬失败 / dev 降级） |
 | transformBody / pageData | `content-modules.ts renderContentModule()` | 模块渲染时 | 按 entry digest × 插件链缓存 |
 
 ## 3. 插件产出物（两种，都走模块图）
@@ -146,6 +157,7 @@ ensureSynced:
   contentSynced(ctx) 全量 —— build：await（产物必须齐）；dev：后台（不阻塞 ready，完成后失效产物模块）
   typegen
 generateRoutes(): pages ∪ plugins.routes() → 写 +page.marko / +handler.mjs / 差集清理
+  → routesGenerated(ctx, routes) 通知（路由表定稿；收集型插件——sitemap——据此产 URL 集）
 writeContentModules()（Rspack 落盘；Vite 走 load 惰性）
 ```
 
@@ -176,23 +188,28 @@ export function sitemap(opts: { site: string }): MarkoPressPlugin {
   return {
     name: "sitemap",
     routes: () => [{ path: "/sitemap.xml", handlerModule: "markopress-plugin-sitemap/handler" }],
-    async contentSynced(ctx) {
-      const urls = Object.keys(ctx.config.collections).flatMap((c) =>
-        ctx.store.values(c).map((e) => ctx.urlOf(c, e.id)));
-      await ctx.setData("sitemap", { site: opts.site, urls }); // 无 lastmod ⇒ 普通编辑不触发重写
+    async routesGenerated(ctx, routes) {
+      const urls = routes
+        .filter((r) => r.origin !== "plugin") // handler 路由是端点不是页面
+        .map((r) => r.path)
+        .filter((p) => !p.includes("$") && p !== "/404"); // 参数模式串枚举不了；404 是 chrome 页
+      urls.sort();
+      await ctx.setData("sitemap", { site: opts.site, urls });
     },
   };
 }
 ```
 
-- 用到的面：routes / config / store / urlOf / setData。handler（包内）import
+- 用到的面：routes / routesGenerated / setData。handler（包内）import
   `virtual:mp/plugin/sitemap` 拼 XML。
 - 伴生产出 `/robots.txt`：routes() 追加一条（handler `markopress/robots-handler`，
   复用同一数据模块拼 Sitemap 指针行）；`public/robots.txt` 存在 ⇒ 该条不注册
   （覆盖语义，见 docs/robots-generation-design.md）。
-- 增量性：URL 集只在 slug 增删时变；普通编辑下 urls 不变 → write-if-changed 吸收，O(事件) 成立。
+- 增量性：dev 下 generateRoutes 每批重跑 ⇒ 本钩子每批触发；URL 集只在 slug 增删 /
+  用户页增删时变，普通编辑下 urls 不变 → write-if-changed 吸收，O(事件) 成立。
 - API 诚实性检查：若实现中发现它还需要更多东西，是钩子面设计错了。
-- 走查结论：**✅ 跑通，零修改**。
+- 走查结论：**✅ 跑通**。初版走 contentSynced 自行从 store 推导 URL 集，自定义页
+  来源加入 gen-routes 后漂移（下游反馈 E1）——改收集定稿路由表，推导路径删除。
 
 ### 5.2 rss
 
@@ -310,6 +327,7 @@ renderer 以有效 digest 为键——原始 digest 与变换后的缓存互不�
 | 8 | 含扩展名路由双路可用 | 路径段 `%2E` 编码点号；包装 = `import * as h` + 逐动词 `export const GET = h.GET`（§8 #1/#2） |
 | 9 | Vite 路插件路由可 build | markopress-plugin 的 resolveId 垫片常驻（§8 修复 2） |
 | 10 | 插件包组件可被消费 | 包声明为依赖 + marko.json `"tags-dir"`（§8 #4）——插件文档的安装说明义务 |
+| 11 | sitemap URL 集不得与路由表漂移 | 收集型消费走 routesGenerated（定稿路由表），不自行从 store 推导（E1 教训：并行推导会漂） |
 
 ---
 

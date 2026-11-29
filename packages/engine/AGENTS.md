@@ -10,10 +10,10 @@
 - `src/content.ts`：ensureSynced 单例（装载 store/meta → sync → typegen → 插件注册/通知）
 - `src/entry-render.ts`：entry → md 渲染的单一入口（页面模块与插件 ctx.render 共用——
   无 body = 空 segments/headings，有 body 无渲染器 = fail fast；两处不得各写一份判断）
-- `src/plugins.ts`：MarkoPressConfig 类型 + 插件机制（setData / staticData / routes / slots / contentSynced / pageData / transformBody）
+- `src/plugins.ts`：MarkoPressConfig 类型 + 插件机制（setData / staticData / routes / routesGenerated / slots / contentSynced / pageData / transformBody）
 - `src/i18n.ts`：i18n 装配层（集合展开 / 配对表 / 静态助手 `i18n.js` 的源码）——内容层不认
   i18n，展开只是换 base/pattern 重建 glob loader；设计与实现记录 `docs/i18n-design.md`
-- `src/gen-routes.ts` + `user-pages.ts`：三源路由表（store 投影 + app 根 pages/ 用户页 + 插件 handler；三源 URL 撞车 gen 期 fail fast）+ sidebar 派生（并入 site.json；i18n 下按语言分树）
+- `src/gen-routes.ts` + `user-pages.ts`：三源路由表（store 投影 + app 根 pages/ 用户页 + 插件 handler；三源 URL 撞车 gen 期 fail fast）+ sidebar 派生（并入 site.json；i18n 下按语言分树）+ 定稿后 routesGenerated 通知插件（收集型消费——sitemap 的 URL 集；不自行推导，E1 教训）
 - `src/markopress-plugin.ts`（Vite）/ `src/rspack-*.ts`（Rspack 双胞胎）：虚拟模块解析 + watcher 失效 + build（两路共用 `src/watch-dirs.ts` 的嵌套去重）
 - `src/content-modules.ts`：虚拟模块源码唯一来源（两后端共用，别在一侧另写）
 - `src/ssg.ts`：config.ssg.urls → adapter-static Options.urls（参数路由枚举）
