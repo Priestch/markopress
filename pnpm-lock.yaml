@@ -24,11 +24,11 @@ importers:
         specifier: 6.4.16
         version: 6.4.16
       '@markopack/adapter-static':
-        specifier: ^0.5.0
-        version: 0.5.0(@marko/run@0.11.17(@types/node@24.19.2)(esbuild@0.28.2)(marko@6.4.5))(supports-color@10.2.2)
+        specifier: ^0.5.1
+        version: 0.5.1(@marko/run@0.11.17(@types/node@24.19.2)(esbuild@0.28.2)(marko@6.4.5))(supports-color@10.2.2)
       '@markopack/rspack':
-        specifier: ^0.5.0
-        version: 0.5.0(@marko/run@0.11.17(@types/node@24.19.2)(esbuild@0.28.2)(marko@6.4.5))(@rspack/core@2.2.9)(marko@6.4.5)(supports-color@10.2.2)
+        specifier: ^0.5.1
+        version: 0.5.1(@marko/run@0.11.17(@types/node@24.19.2)(esbuild@0.28.2)(marko@6.4.5))(@rspack/core@2.2.9)(marko@6.4.5)(supports-color@10.2.2)
       '@rspack/core':
         specifier: 2.2.9
         version: 2.2.9
@@ -661,27 +661,27 @@ packages:
       '@marko/compiler': ^5
       vite: ^8
 
-  '@markopack/adapter-static@0.5.0':
-    resolution: {integrity: sha512-SUol6RunUjnML+BGxjHONm8mQ1b5KMZSvRWXnp6kMvMc2KKB/+OAMhD7nAfazoTEh+aUlCH4FDE+n+SQF6hbZg==}
+  '@markopack/adapter-static@0.5.1':
+    resolution: {integrity: sha512-2Hq0Au4ScqAT46x5r98egrR3BJyMgpFCavGsg2516c2a+V8NaTgJYwWfGIYsYQEJ2PgD9qj3HZEonYFf+YgTiQ==}
     engines: {node: '>=18.0.0'}
     peerDependencies:
       '@marko/run': ^0.11.14
 
-  '@markopack/compiler@0.5.0':
-    resolution: {integrity: sha512-ANInFnQwr9eGz7rhlrPXFtHMu7itCyBGK2xqIJ+o/wbnId/r2UWm3+9J6Lsw7OFT6fxG2z4TzkrNsS+qCk0hrw==}
+  '@markopack/compiler@0.5.1':
+    resolution: {integrity: sha512-5J9yqfgsv2wljPDUI0ydEcP2KxXo5rPimQkojpeMQrFQJkenwbQ7RZcoVDeXasaXrdc9A3wbj1FIDnGPe7oUfQ==}
     engines: {node: '>=20.19.0 || >=22.12.0'}
     peerDependencies:
       '@rspack/core': ^2.0.1
       marko: 5 - 6
 
-  '@markopack/core@0.5.0':
-    resolution: {integrity: sha512-9v2w6rzEeQ8lzxkloMv16KXOn7jiqGE1U+dkIpVF5ydA7LsaXR9d17skhZrGkgbjAt0/QK3wCY0RWWpz7JzvXg==}
+  '@markopack/core@0.5.1':
+    resolution: {integrity: sha512-N9U7Y6KD8KAte0dlXy+qhGUlxXY4uN/n1DymdKolsBJtxAjGpp2dIMnp7M4z2X7ZKzZIHDub7syyiSMKdX329A==}
     engines: {node: '>=18.0.0'}
     peerDependencies:
       '@marko/run': ^0.11.14
 
-  '@markopack/rspack@0.5.0':
-    resolution: {integrity: sha512-3fT20NVuL03qAiBgfsdHg9RyAMzGytK4igSBFbRi3FH9pH7JUODAozZfiyXbwLl/5VX5sl6iTDRm7TU1nwrWZg==}
+  '@markopack/rspack@0.5.1':
+    resolution: {integrity: sha512-YuMgb5YfbAUmqgWAt2LZdwk2ajLByooy9wGkN8pvlu0ylMswq81/ig3ZZMPd+aYvBdiH2XPTgeDcATyyysLUxQ==}
     engines: {node: '>=20.19.0 || >=22.12.0'}
     peerDependencies:
       '@marko/run': ^0.11.14
@@ -3155,10 +3155,10 @@ snapshots:
       resolve.exports: 2.0.4
       vite: 8.3.4(@types/node@24.19.2)(esbuild@0.28.2)
 
-  '@markopack/adapter-static@0.5.0(@marko/run@0.11.17(@types/node@24.19.2)(esbuild@0.28.2)(marko@6.4.5))(supports-color@10.2.2)':
+  '@markopack/adapter-static@0.5.1(@marko/run@0.11.17(@types/node@24.19.2)(esbuild@0.28.2)(marko@6.4.5))(supports-color@10.2.2)':
     dependencies:
       '@marko/run': 0.11.17(@types/node@24.19.2)(esbuild@0.28.2)(marko@6.4.5)
-      '@markopack/core': 0.5.0(@marko/run@0.11.17(@types/node@24.19.2)(esbuild@0.28.2)(marko@6.4.5))
+      '@markopack/core': 0.5.1(@marko/run@0.11.17(@types/node@24.19.2)(esbuild@0.28.2)(marko@6.4.5))
       compression: 1.8.2(supports-color@10.2.2)
       htmlparser2: 10.1.0
       kleur: 4.1.5
@@ -3167,24 +3167,24 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  '@markopack/compiler@0.5.0(@rspack/core@2.2.9)(marko@6.4.5)':
+  '@markopack/compiler@0.5.1(@rspack/core@2.2.9)(marko@6.4.5)':
     dependencies:
       '@marko/compiler': 5.43.4
       '@marko/runtime-tags': 6.4.16
       '@rspack/core': 2.2.9
       marko: 6.4.5
 
-  '@markopack/core@0.5.0(@marko/run@0.11.17(@types/node@24.19.2)(esbuild@0.28.2)(marko@6.4.5))':
+  '@markopack/core@0.5.1(@marko/run@0.11.17(@types/node@24.19.2)(esbuild@0.28.2)(marko@6.4.5))':
     dependencies:
       '@marko/run': 0.11.17(@types/node@24.19.2)(esbuild@0.28.2)(marko@6.4.5)
       dotenv: 16.6.1
 
-  '@markopack/rspack@0.5.0(@marko/run@0.11.17(@types/node@24.19.2)(esbuild@0.28.2)(marko@6.4.5))(@rspack/core@2.2.9)(marko@6.4.5)(supports-color@10.2.2)':
+  '@markopack/rspack@0.5.1(@marko/run@0.11.17(@types/node@24.19.2)(esbuild@0.28.2)(marko@6.4.5))(@rspack/core@2.2.9)(marko@6.4.5)(supports-color@10.2.2)':
     dependencies:
       '@babel/parser': 7.29.14
       '@marko/run': 0.11.17(@types/node@24.19.2)(esbuild@0.28.2)(marko@6.4.5)
-      '@markopack/compiler': 0.5.0(@rspack/core@2.2.9)(marko@6.4.5)
-      '@markopack/core': 0.5.0(@marko/run@0.11.17(@types/node@24.19.2)(esbuild@0.28.2)(marko@6.4.5))
+      '@markopack/compiler': 0.5.1(@rspack/core@2.2.9)(marko@6.4.5)
+      '@markopack/core': 0.5.1(@marko/run@0.11.17(@types/node@24.19.2)(esbuild@0.28.2)(marko@6.4.5))
       '@rspack/core': 2.2.9
       http-proxy-middleware: 3.0.11(supports-color@10.2.2)
       marko: 6.4.5
