@@ -7,7 +7,9 @@
 //   .markopress/routes/+404.marko          内容驱动 404（根特例；根无 layout ⇒ 包装内显式包 Layout）
 //   .markopress/routes/_pages/<user>+page.marko    用户页薄包装（user-pages.ts，显式 import pages/ 真身）
 //   .markopress/site.json                 站点数据模块（site/style/nav/head/tree/flat；变化走模块图）
+//                                            i18n 站点多 defaultLocale/locales[<code>]/alternates
 //   .markopress/page-nav.js               静态邻居助手（生成一次，永不变化）
+//   .markopress/i18n.js                   静态语言助手（仅 i18n 站点；渲染期从 $global.url 推导语言）
 //   .markopress/urls.json                 SSG 显式 URL 清单（未来带参数路由用）
 //
 // 主题槽位契约（docs/research/themes.md §9）：生成器只写死 <mp-layout>/<mp-page> tag 名，
@@ -16,20 +18,38 @@
 // slug 增/删 ⇒ 单个 +page.marko 事件 + site.json 重写（模块图失效，非 routes 目录文件事件）。
 // prev/next 走 site.json 的 flat 序（跨文件数据不能进 per-entry digest 缓存的虚拟模块，
 // 否则重排后邻居过期；真实文件 + 模块图失效是零新机制的正确解）。
+// i18n（docs/i18n-design.md §4.3）：路由/文件名经既有 routeIdFor/pageFileFor 自动出语言前缀，
+// 生成器主循环零特殊分支；分语言建树在 buildSiteData——一棵树只装一种语言的页面。
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
-import type { DataEntry } from "./content/index.ts";
+import type { CollectionConfig, DataEntry } from "./content/index.ts";
 import { ensureSynced } from "./content.ts";
+import {
+  alternatesFor,
+  type AlternatePair,
+  type CollectionLocale,
+  I18N_HELPER_SOURCE,
+  userPageLocale,
+} from "./i18n.ts";
 import { PAGES_DIR, ROOT } from "./paths.ts";
-import { handlerRouteFileFor, handlerWrapperSource, routeFor, routeIdFor } from "./plugins.ts";
-import { buildSidebar } from "./sidebar.ts";
-import { mergeUserPages, type TakenRoutes } from "./user-pages.ts";
+import {
+  handlerRouteFileFor,
+  handlerWrapperSource,
+  type HeadEntry,
+  type I18nSettings,
+  routeFor,
+  routeIdFor,
+  type ThemeOptions,
+} from "./plugins.ts";
+import { buildSidebar, type Sidebar, type SidebarEntryInput, type SidebarNode } from "./sidebar.ts";
+import { mergeUserPages, scanUserPages, type TakenRoutes } from "./user-pages.ts";
 
 export const ROUTES_DIR = join(ROOT, ".markopress", "routes");
 export const SITE_FILE = join(ROOT, ".markopress", "site.json");
 /** @deprecated 兼容旧名：曾叫 sidebar.json（名不副实后改名——site/style/nav/head 都住这） */
 export const SIDEBAR_FILE = SITE_FILE;
 const PAGE_NAV_FILE = join(ROOT, ".markopress", "page-nav.js");
+const I18N_FILE = join(ROOT, ".markopress", "i18n.js");
 const URLS_FILE = join(ROOT, ".markopress", "urls.json");
 
 /** entry id（可含 route.prefix 前缀）→ 扁平路由文件名：index → +page.marko；
@@ -43,19 +63,106 @@ export function pageFileFor(id: string): string {
   return routeId === "" ? "+page.marko" : `${routeId.replaceAll("/", ".")}+page.marko`;
 }
 
-/** dir = 包装所在目录（"_content" = 派生内容组，"" = routes 根）：相对 import 深度随之处变 */
-function pageTemplate(theme: { dir: string; tagsDir: string }, collection: string, id: string, route: string, dir = "_content"): string {
+/** 路由表投影（store 条目 → 页面）：侧边栏 / prev-next / urls.json / 标题补写 / 配对表的共同输入 */
+export interface PageProjection {
+  collection: string;
+  /** store id（相对集合 base 的路径，不含 route.prefix）：虚拟模块 import + 侧边栏分组 */
+  id: string;
+  /** 用户声明的集合名（i18n 展开名 docs@zh 的基名 docs；无 i18n = collection）——侧边栏成员判定与跨语言配对的键 */
+  base: string;
+  /** 语言 code（i18n 集合展开；无 i18n = undefined）——分语言建树 / prev-next 的分组键 */
+  locale?: string;
+  /** 派生路由文件名（_content/ 下） */
+  file: string;
+  /** 页面 URL（含 route.prefix，i18n 下语言前缀也是它的一部分）：侧边栏 href / prev-next / urls.json / 标题补写同源 */
+  route: string;
+  title: string;
+  order?: number;
+  date?: string;
+  description?: string;
+}
+
+/**
+ * 集合条目 → 路由表投影（导出供测试）。
+ *   route: false（strapi 等远端列表集合）⇒ null：不产 per-entry 路由——消费走集合级
+ *   数据模块 virtual:mp/collection/<name>；sidebar/urls/prev-next 由 pages 派生 ⇒ 自动排除。
+ *   route.prefix（集合级路由前缀）拼在 entry id 前成为 route id——只有文件名/URL
+ *   （file/route）由它派生；store id 原样保留（虚拟模块 import、侧边栏分组用它）。
+ *   404+前缀在 routeIdFor fail fast（根特例文件名）。
+ *   locale：i18n 集合展开的语言归属（SyncedContent.collectionLocales）；展开集合的
+ *   route.prefix 已含语言前缀，这里对路由零特殊处理。
+ */
+export function projectPage(
+  collection: string,
+  route: CollectionConfig["route"],
+  entry: DataEntry,
+  locale?: CollectionLocale,
+): PageProjection | null {
+  if (route === false) return null;
+  const routeId = routeIdFor(route?.prefix, entry.id);
+  // 惯例字段视图：title/order/date/description 是各集合 zod schema 的可选面
+  // （data 静态类型随具体 schema 推导，这里按约定读取——rss/侧边栏/标题补写共用）
+  const data = entry.data as {
+    title: string;
+    order?: number;
+    date?: unknown;
+    description?: string;
+  };
+  return {
+    collection,
+    id: entry.id,
+    base: locale?.baseName ?? collection,
+    ...(locale ? { locale: locale.locale } : {}),
+    file: pageFileFor(routeId),
+    route: routeFor(routeId),
+    title: data.title,
+    order: data.order,
+    date: data.date instanceof Date ? data.date.toISOString() : typeof data.date === "string" ? data.date : undefined,
+    description: data.description,
+  };
+}
+
+/**
+ * 路由表投影 → 侧边栏输入：**结构按 store id、链接按 route**。侧边栏是内容目录的投影，
+ * route.prefix 只改链接不改结构——喂 route id 会让带前缀的集合多出一层分组（分语言
+ * 集合的侧边栏就不再与默认语言同形）；只喂 store id 则链接丢前缀、prev-next 查不到邻居。
+ */
+export function sidebarEntries(pages: Array<PageProjection>): Array<SidebarEntryInput> {
+  return pages.map(({ collection, id, route, title, order, date, description }) => ({
+    collection,
+    id,
+    route,
+    title,
+    order,
+    date,
+    description,
+  }));
+}
+
+/** dir = 包装所在目录（"_content" = 派生内容组，"" = routes 根）：相对 import 深度随之处变。
+ *  locale：i18n 下该页的语言——prev-next 邻居限制在本语言的 flat 序内；单语言站保持
+ *  neighbors(route) / site.flat 的原形（生成物逐字节不变）。导出供测试。 */
+export function pageTemplate(
+  theme: { dir: string; tagsDir: string },
+  collection: string,
+  id: string,
+  route: string,
+  locale?: string,
+  dir = "_content",
+): string {
   // 主题组件显式 import（确定性绑定）：多主题共存安装时 taglib 全局发现会撞名
   // （site 同时装 theme-docs/theme-blog 即触发），import 是唯一消歧手段
   const pageTag = relative(join(ROUTES_DIR, dir), join(theme.dir, theme.tagsDir, "mp-page.marko")).replaceAll("\\", "/");
   const up = dir === "" ? ".." : "../..";
+  const flat = locale ? `site.locales[${JSON.stringify(locale)}].flat` : "site.flat";
+  const nav = locale ? `neighbors("${route}", ${flat})` : `neighbors("${route}")`;
   return [
     `import { data, segments, headings } from "virtual:mp/content/${collection}/${id}"`,
     `import { neighbors } from "${up}/page-nav.js"`,
     `import site from "${up}/site.json"`,
     `import Page from "${pageTag}"`,
     ``,
-    `<Page page={ data, segments, headings } nav=neighbors("${route}") flat=site.flat/>`,
+    `<Page page={ data, segments, headings } nav=${nav} flat=${flat}/>`,
     ``,
   ].join("\n");
 }
@@ -64,18 +171,28 @@ function pageTemplate(theme: { dir: string; tagsDir: string }, collection: strin
  *  会被解析成路径段失去 special 身份）。根目录不放 layout（§4.2）⇒ 外壳在包装内
  *  显式包——调用形状同 layoutTemplate，Page 作为 Layout 的直接 body 子节点即
  *  input.content（@marko/compiler ≥5.43 拒绝 <@content> 属性标签：content 与
- *  body content 语义冲突，只能写成 body）。 */
-function notFoundTemplate(theme: { dir: string; tagsDir: string }, collection: string): string {
+ *  body content 语义冲突，只能写成 body）。
+ *  i18n：404 正文只有默认语言一份，外壳（侧边栏/语言/站名）跟随请求 URL——未知 URL
+ *  /zh/xxx 经 router 渲染时 $global.url 含 /zh 前缀，与布局同一条推导。导出供测试。 */
+export function notFoundTemplate(
+  theme: { dir: string; tagsDir: string },
+  collection: string,
+  i18n?: I18nSettings,
+): string {
   const base = relative(ROUTES_DIR, join(theme.dir, theme.tagsDir)).replaceAll("\\", "/");
   return [
     `import { data, segments, headings } from "virtual:mp/content/${collection}/404"`,
     `import { neighbors } from "../page-nav.js"`,
     `import site from "../site.json"`,
+    ...(i18n ? [`import { localeOf, switchTargets } from "../i18n.js"`] : []),
     `import Page from "${base}/mp-page.marko"`,
     `import Layout from "${base}/mp-layout.marko"`,
     ``,
-    `<Layout site=site.site nav=site.nav head=site.head tree=site.tree style=site.style>`,
-    `  <Page page={ data, segments, headings } nav=neighbors("/404") flat=site.flat/>`,
+    ...(i18n ? [`<const/locale=(localeOf($global.url.pathname))>`] : []),
+    i18n
+      ? `<Layout site=site.locales[locale].site nav=site.nav head=site.head tree=site.locales[locale].tree style=site.style lang=locale home=site.locales[locale].root languages=switchTargets($global.url.pathname)>`
+      : `<Layout site=site.site nav=site.nav head=site.head tree=site.tree style=site.style>`,
+    `  <Page page={ data, segments, headings } nav=neighbors("/404"${i18n ? ", site.locales[locale].flat" : ""}) flat=${i18n ? "site.locales[locale].flat" : "site.flat"}/>`,
     `</Layout>`,
     ``,
   ].join("\n");
@@ -91,7 +208,16 @@ function notFoundTemplate(theme: { dir: string; tagsDir: string }, collection: s
 // 必须由生成器 gating——Marko 对未知 tag 是硬错误（无「空元素透传」），且 taglib 依赖探测
 // 从模板就近 package.json 出发（lasso-package-root），主题包内看不到 app 依赖里的插件 taglib；
 // 生成物在 .markopress/ 下，就近 root = app 根 ⇒ 探测命中（与 <mp-layout> 的发现同机制）。
-function layoutTemplate(theme: { dir: string; tagsDir: string }, slots: Array<string>): string {
+//
+// i18n（决策 G）：语言在**渲染期**从 $global.url.pathname 推导（<const/locale = localeOf(…)>），
+// 布局文件本身仍然静态——marko-run 无 head 通道，页面数据上不去布局，但布局能自己算；
+// dev（真实请求）与 SSG（逐 URL 渲染）同一条代码路径。传给主题的 site/tree/lang/home/
+// languages 都是「当前语言的数据」（mp-layout 契约扩展，AGENTS-themes.md）。导出供测试。
+export function layoutTemplate(
+  theme: { dir: string; tagsDir: string },
+  slots: Array<string>,
+  i18n?: I18nSettings,
+): string {
   // 同 pageTemplate：显式 import 主题布局（多主题共存消歧）。插件功能槽位（mp-search
   // 等）仍走 taglib 发现——插件名唯一、且从生成物（app 根就近）解析，无撞名面。
   // options.css 不在此注入——Marko 编译器丢弃模板内未引用的 side-effect import，
@@ -103,9 +229,13 @@ function layoutTemplate(theme: { dir: string; tagsDir: string }, slots: Array<st
     .flat();
   return [
     `import site from "../../site.json"`,
+    ...(i18n ? [`import { localeOf, switchTargets } from "../../i18n.js"`] : []),
     `import Layout from "${base}/mp-layout.marko"`,
     ``,
-    `<Layout site=site.site nav=site.nav head=site.head tree=site.tree style=site.style content=input.content>`,
+    ...(i18n ? [`<const/locale=(localeOf($global.url.pathname))>`] : []),
+    i18n
+      ? `<Layout site=site.locales[locale].site nav=site.nav head=site.head tree=site.locales[locale].tree style=site.style lang=locale home=site.locales[locale].root languages=switchTargets($global.url.pathname) content=input.content>`
+      : `<Layout site=site.site nav=site.nav head=site.head tree=site.tree style=site.style content=input.content>`,
     ...bodies,
     `</Layout>`,
     ``,
@@ -114,15 +244,17 @@ function layoutTemplate(theme: { dir: string; tagsDir: string }, slots: Array<st
 
 // 静态助手（生成一次）：flat 序 → prev/next。site.json 变更经模块图自动失效本模块的
 // 引用者（+page.marko 们）——重排/增删后邻居全站刷新，无新增失效机制。
-const PAGE_NAV_SOURCE = `// 静态生成（scripts/gen-routes.ts）：site.json 的 flat 序 → prev/next 邻居。
+// flat 缺省 = site.flat（单语言站）；多语言站的页面包装传本语言的 flat——邻居不跨语言。
+export const PAGE_NAV_SOURCE = `// 静态生成（markopress gen-routes）：site.json 的 flat 序 → prev/next 邻居。
 // 本文件永不变化；site.json 变更走模块图失效（nav.json 时代的同款路径）。
+// flat 缺省 = site.flat（单语言站）；多语言站的页面包装传本语言的 flat（site.locales[<code>].flat）。
 import site from "./site.json"
 
-export function neighbors(href) {
-  const i = site.flat.findIndex((page) => page.href === href)
+export function neighbors(href, flat = site.flat) {
+  const i = flat.findIndex((page) => page.href === href)
   return i < 0
     ? { prev: null, next: null }
-    : { prev: site.flat[i - 1] ?? null, next: site.flat[i + 1] ?? null }
+    : { prev: flat[i - 1] ?? null, next: flat[i + 1] ?? null }
 }
 `;
 
@@ -167,72 +299,141 @@ export function pruneGeneratedTree(
   return removed;
 }
 
+/** site.json 的形状。未声明 i18n = 前六个键（逐字节不变）；i18n 站点多三个键——
+ *  顶层 tree/flat 仍是默认语言（单语言消费者零改动），每种语言各有一棵树（§4.3） */
+export interface SiteData {
+  site: string;
+  style: ThemeOptions["style"];
+  nav: NonNullable<ThemeOptions["nav"]>;
+  head: Array<HeadEntry>;
+  tree: Array<SidebarNode>;
+  flat: Sidebar["flat"];
+  defaultLocale?: string;
+  locales?: Record<
+    string,
+    {
+      /** <html lang> / hreflang 值（= code；BCP-47 形状由用户自负） */
+      lang: string;
+      /** 切换器显示名（config.i18n.locales[].label，缺省 = code） */
+      label: string;
+      /** 该语言的着陆 URL：默认语言 "/"，其余 "/<code>"（切换器无配对时的回退目标、顶栏 logo 链接） */
+      root: string;
+      /** 该语言的站名（config.i18n.locales[].site 覆盖，缺省 = 顶层 site） */
+      site: string;
+      tree: Array<SidebarNode>;
+      flat: Sidebar["flat"];
+    }
+  >;
+  /** route → { locale → route }：跨语言同相对路径/id 的页面互为翻译；缺译页没有条目 */
+  alternates?: Record<string, Record<string, string>>;
+}
+
+/**
+ * 路由表投影 → site.json 数据（纯函数，导出供测试）。
+ * 侧边栏：配置声明的集合（默认全部——万页夹具须显式排除，themes.md §8）；404 是站点
+ * chrome 页，不进侧边栏/归档/prev-next 邻居。
+ * i18n（i18n-design §4.3）：成员判定按**基名**（sidebar.collections: ["docs"] 命中展开名
+ * docs@zh）；**分语言建树**——一棵树只装一种语言的页面，结构按 store id 与默认语言同形
+ * （route.prefix 只改链接），根 index 是该语言的着陆页。配对表：集合侧按 基名 + entry id，
+ * 用户页按剥掉 locale 首段的路径。
+ */
+export function buildSiteData(input: {
+  pages: Array<PageProjection>;
+  /** 全部集合名（未配置 sidebar.collections 时的默认成员面） */
+  collectionNames: Array<string>;
+  theme: ThemeOptions;
+  head: Array<HeadEntry>;
+  i18n?: I18nSettings;
+  /** 用户页（pages/ 的扫描结果；只在 i18n 下参与配对表——用户页不进侧边栏树） */
+  userPages?: Array<{ rel: string; route: string }>;
+}): SiteData {
+  const { pages, theme, head, i18n } = input;
+  const members = new Set(theme.sidebar?.collections ?? input.collectionNames);
+  const inSidebar = (p: PageProjection) => p.id !== "404" && (members.has(p.collection) || members.has(p.base));
+  const sidebarFor = (of: Array<PageProjection>) =>
+    buildSidebar(sidebarEntries(of.filter(inSidebar)), { sortBy: theme.sidebar?.sortBy });
+  const site = theme.site ?? "markopress";
+  const base = {
+    site,
+    style: theme.style ?? "default",
+    nav: theme.nav ?? [],
+    // 站点级 head 条目（config.head；与主题无关的站点关切搭此便车进布局）
+    head,
+  };
+
+  if (!i18n) {
+    const sidebar = sidebarFor(pages);
+    return { ...base, tree: sidebar.tree, flat: sidebar.flat };
+  }
+
+  const locales: NonNullable<SiteData["locales"]> = {};
+  for (const { code, label, site: siteOverride } of i18n.locales) {
+    const sidebar = sidebarFor(pages.filter((p) => p.locale === code));
+    locales[code] = {
+      lang: code,
+      label,
+      root: code === i18n.defaultLocale ? "/" : `/${code}`,
+      site: siteOverride ?? site,
+      tree: sidebar.tree,
+      flat: sidebar.flat,
+    };
+  }
+  const pairs: Array<AlternatePair> = pages
+    .filter((p) => p.id !== "404")
+    .map((p) => ({ key: `collection:${p.base}/${p.id}`, locale: p.locale ?? i18n.defaultLocale, route: p.route }));
+  for (const page of input.userPages ?? []) {
+    const { locale, id } = userPageLocale(page.rel, i18n);
+    pairs.push({ key: `page:${id}`, locale, route: page.route });
+  }
+  const defaultLocale = locales[i18n.defaultLocale];
+  return {
+    ...base,
+    tree: defaultLocale.tree,
+    flat: defaultLocale.flat,
+    defaultLocale: i18n.defaultLocale,
+    locales,
+    alternates: alternatesFor(pairs),
+  };
+}
+
 export async function generateRoutes(): Promise<GenerateResult> {
-  const { store, config, plugins, pluginCtx, theme, head } = await ensureSynced();
+  const { store, config, plugins, pluginCtx, theme, head, i18n, collectionLocales } = await ensureSynced();
   mkdirSync(ROUTES_DIR, { recursive: true });
   // 树形（§4.2）：_content/ = 派生内容页 + 主题外壳；_pages/ = 用户页薄包装（镜像自管）
   const CONTENT_DIR = join(ROUTES_DIR, "_content");
   mkdirSync(CONTENT_DIR, { recursive: true });
 
   // 多集合 → 同一路由空间（id 撞车是配置错误，重复覆盖会在 store 层先撞 digest）
-  const pages: Array<{
-    file: string;
-    route: string;
-    title: string;
-    order?: number;
-    date?: string;
-    description?: string;
-    collection: string;
-    id: string;
-  }> = [];
+  const pages: Array<PageProjection> = [];
   for (const [name, collectionConfig] of Object.entries(config.collections)) {
-    // route: false（strapi 等远端列表集合）：不产 per-entry 路由——消费走集合级
-    // 数据模块 virtual:mp/collection/<name>；sidebar/urls/prev-next 由 pages 派生 ⇒ 自动排除
-    if (collectionConfig.route === false) continue;
-    for (const entry of store.values(name) as Array<DataEntry<{ title: string; order?: number }>>) {
-      // route.prefix（集合级路由前缀）：拼在 entry id 前成为 route id——文件名/URL/
-      // 侧边栏/prev-next/urls.json 全部经 routeFor/pageFileFor 自动跟随；虚拟模块
-      // import 仍用 store id（p.id）。404+前缀在 routeIdFor fail fast（根特例文件名）。
-      const routeId = routeIdFor(collectionConfig.route?.prefix, entry.id);
-      // 惯例字段视图：title/order/date/description 是各集合 zod schema 的可选面
-      // （data 静态类型随具体 schema 推导，这里按约定读取——rss/侧边栏/标题补写共用）
-      const data = entry.data as {
-        title: string;
-        order?: number;
-        date?: unknown;
-        description?: string;
-      };
-      pages.push({
-        collection: name,
-        id: entry.id,
-        file: pageFileFor(routeId),
-        route: routeFor(routeId),
-        title: data.title,
-        order: data.order,
-        date: data.date instanceof Date ? data.date.toISOString() : typeof data.date === "string" ? data.date : undefined,
-        description: data.description,
-      });
+    const locale = collectionLocales.get(name);
+    for (const entry of store.values(name)) {
+      const page = projectPage(name, collectionConfig.route, entry, locale);
+      if (page) pages.push(page);
     }
   }
   pages.sort((a, b) => a.route.localeCompare(b.route));
 
-  // 侧边栏：配置声明的集合（默认全部——万页夹具须显式排除，themes.md §8）
-  const sidebarCollections = new Set(
-    theme.options.sidebar?.collections ?? Object.keys(config.collections),
-  );
-  // 404 是站点 chrome 页：不进侧边栏/归档/prev-next 邻居
-  const sidebar = buildSidebar(pages.filter((p) => sidebarCollections.has(p.collection) && p.id !== "404"), {
-    sortBy: theme.options.sidebar?.sortBy,
-  });
-  const sidebarJson = {
-    site: theme.options.site ?? "markopress",
-    style: theme.options.style ?? "default",
-    nav: theme.options.nav ?? [],
-    // 站点级 head 条目（config.head；与主题无关的站点关切搭此便车进布局）
+  // 用户页只在 i18n 下进配对表（pages/zh/x.marko ↔ pages/x.marko）；包装本身由 mergeUserPages 自管
+  const userPages = i18n ? scanUserPages(PAGES_DIR) : [];
+  for (const page of userPages) {
+    const { locale, id } = userPageLocale(page.rel, i18n!);
+    // 语言目录里的 404.marko 只会是 /<locale>/404 普通页：404 只有一份（根 +404），多语言
+    // 外壳跟随请求 URL 自动切换——按普通页生成但提醒（多半是误解了约定）
+    if (id === "404" && locale !== i18n!.defaultLocale) {
+      console.warn(
+        `[markopress] pages/${page.rel} 不是 404 页（会落成普通页 ${page.route}）：404 只有一份，放在 pages/404.marko，多语言外壳跟随请求 URL 自动切换——删除这个文件或改名`,
+      );
+    }
+  }
+
+  const siteJson = buildSiteData({
+    pages,
+    collectionNames: Object.keys(config.collections),
+    theme: theme.options,
     head,
-    tree: sidebar.tree,
-    flat: sidebar.flat,
-  };
+    ...(i18n ? { i18n, userPages } : {}),
+  });
 
   const expectedRoot = new Set<string>(["_content"]); // _pages 存在与否随 merge 结果
   const expectedContent = new Set<string>(["+layout.marko"]);
@@ -253,7 +454,9 @@ export async function generateRoutes(): Promise<GenerateResult> {
   for (const p of pages) {
     // 404 是根特例（marko-run 约定无路径前缀）；根无 layout ⇒ 外壳在包装内显式包
     const is404 = p.id === "404";
-    const source = is404 ? notFoundTemplate(theme, p.collection) : pageTemplate(theme, p.collection, p.id, p.route);
+    const source = is404
+      ? notFoundTemplate(theme, p.collection, i18n)
+      : pageTemplate(theme, p.collection, p.id, p.route, p.locale);
     (is404 ? expectedRoot : expectedContent).add(p.file);
     if (writeIfChanged(is404 ? join(ROUTES_DIR, p.file) : join(CONTENT_DIR, p.file), source)) {
       written.push(is404 ? p.file : `_content/${p.file}`);
@@ -261,13 +464,19 @@ export async function generateRoutes(): Promise<GenerateResult> {
   }
   if (writeIfChanged(
     join(CONTENT_DIR, "+layout.marko"),
-    layoutTemplate(theme, [...new Set(plugins.flatMap((p) => p.slots ?? []))]),
+    layoutTemplate(theme, [...new Set(plugins.flatMap((p) => p.slots ?? []))], i18n),
   )) written.push("_content/+layout.marko");
-  if (writeIfChanged(SITE_FILE, `${JSON.stringify(sidebarJson, null, 2)}\n`)) written.push("../site.json");
+  if (writeIfChanged(SITE_FILE, `${JSON.stringify(siteJson, null, 2)}\n`)) written.push("../site.json");
   // 旧名残留清理（sidebar.json → site.json 改名期，一次自愈）
   const legacy = join(ROOT, ".markopress", "sidebar.json");
   if (existsSync(legacy)) { rmSync(legacy); console.log("[markopress] removed legacy sidebar.json (renamed to site.json)"); }
   if (writeIfChanged(PAGE_NAV_FILE, PAGE_NAV_SOURCE)) written.push("../page-nav.js");
+  // i18n 助手只在声明了 i18n 的站点存在（布局 / 404 包装 import 它）；撤掉声明即清残留
+  if (i18n) {
+    if (writeIfChanged(I18N_FILE, I18N_HELPER_SOURCE)) written.push("../i18n.js");
+  } else if (existsSync(I18N_FILE)) {
+    rmSync(I18N_FILE);
+  }
   if (writeIfChanged(URLS_FILE, `${JSON.stringify(pages.map((p) => p.route), null, 2)}\n`)) written.push("../urls.json");
 
   // 插件产出路由（routes 钩子，生成期一次；docs/plugin-design.md §3）。

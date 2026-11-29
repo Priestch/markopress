@@ -19,13 +19,17 @@ import { assetOwners } from "./images-owners.ts";
 import { PAGES_DIR } from "./paths.ts";
 import { enqueueContentSynced } from "./plugins.ts";
 import { mpRspack, prepare } from "./rspack-shared.ts";
+import { outermostDirs } from "./watch-dirs.ts";
 
 /** 队列任务：file = 单文件事件；full = config 变更的全量重建（覆盖同批文件事件） */
 type Job =
   | { kind: "file"; type: "add" | "change" | "unlink"; file: string }
   | { kind: "full" };
 
+/** 声明的全部集合目录（loader.watchDirs + pages/） */
 const watchDirs = new Set<string>();
+/** 实际在盯的树根 → 该树的 fs.watch 句柄（watchDirs 去嵌套后的最外层；syncTrees 增删） */
+const treeRoots = new Map<string, Set<FSWatcher>>();
 const watchers = new Set<FSWatcher>();
 let queue: Array<Job> = [];
 let draining = false;
@@ -52,7 +56,7 @@ await dev({
   adapter: staticAdapter(),
   rspack: mpRspack(),
   // 站点级 dev.proxy（config.dev 透传；Vite server.proxy 同形状——dev 期反代远端
-  // API 绕开 CORS，build 不受影响）。markopack dev proxy 是未发版本地特性
+  // API 绕开 CORS，build 不受影响）。需 markopack ≥ 0.5.0（dev proxy 自该版起在 npm）
   proxy: devOptions?.proxy,
 });
 
@@ -60,7 +64,7 @@ startWatchers();
 console.log(`[markopress] content watcher active: ${[...watchDirs].join(", ")}`);
 
 function startWatchers(): void {
-  for (const dir of watchDirs) watchTree(dir);
+  syncTrees();
   // .markopress 目录（非递归，只看直接子项）：config.ts 变更触发全量重建。
   // 生成物写盘（sidebar.json/content.d.ts/entry.ts）也在这里产生事件——
   // 按文件名精确匹配过滤，成本忽略不计。不能盯单个文件：编辑器原子保存会
@@ -77,6 +81,23 @@ function startWatchers(): void {
 }
 
 /**
+ * 声明的 watchDirs → 实际 watcher：只盯最外层（嵌套的 base——i18n 展开的 content/ 与
+ * content/zh/——由外层树递归收编，见 watch-dirs.ts）。config 编辑增删集合后重算：多余
+ * 的树关掉，新出现的外层树接管其内已有的树。非嵌套站点 = 逐目录建树，与之前完全一致。
+ */
+function syncTrees(): void {
+  const wanted = outermostDirs(watchDirs);
+  for (const [root, handles] of treeRoots) {
+    if (wanted.includes(root)) continue;
+    for (const handle of handles) handle.close();
+    treeRoots.delete(root);
+  }
+  for (const root of wanted) {
+    if (!treeRoots.has(root)) treeRoots.set(root, watchTree(root));
+  }
+}
+
+/**
  * 按目录非递归 watch（目录级 wd 对子文件事件免疫 inode 替换）。
  *
  * 不能用 fs.watch(dir, {recursive:true})：Node 在 Linux 的实现是**逐文件** inotify
@@ -85,13 +106,15 @@ function startWatchers(): void {
  * about.md 不再触发，未动过 inode 的文件一切正常）。目录级 wd 只看 dirent 变化，
  * 与文件 inode 无关，改名/替换/新建全覆盖。子目录手工递归收编（新建目录事件到达时
  * 补 watch + 把目录下既有文件作为 add 事件入队，避免收编前的写入漏掉）。
+ * 返回本树的全部句柄（syncTrees 关树用）。
  */
-function watchTree(rootDir: string): void {
+function watchTree(rootDir: string): Set<FSWatcher> {
+  const handles = new Set<FSWatcher>();
   const watched = new Set<string>();
   const adoptDir = (dir: string) => {
     if (watched.has(dir)) return;
     watched.add(dir);
-    watchers.add(
+    handles.add(
       watch(dir, { recursive: false }, (event, filename) => {
         if (typeof filename !== "string") return;
         const file = resolve(dir, filename);
@@ -124,6 +147,7 @@ function watchTree(rootDir: string): void {
       if (entry.isDirectory()) stack.push(resolve(dir, entry.name));
     }
   }
+  return handles;
 }
 
 /** fs.watch 事件 → FileChangeEvent 映射：change 原样；rename 按存在性拆 add/unlink。 */
@@ -141,14 +165,9 @@ function isUserPageFile(file: string): boolean {
 /** config 里新出现的 watchDirs 补进 watcher（config 编辑可能新增集合/base） */
 function adoptWatchDirs(config: ContentConfig): void {
   for (const collection of Object.values(config.collections)) {
-    for (const dir of collection.loader.watchDirs ?? []) {
-      const abs = resolve(dir);
-      if (!watchDirs.has(abs)) {
-        watchDirs.add(abs);
-        watchTree(abs);
-      }
-    }
+    for (const dir of collection.loader.watchDirs ?? []) watchDirs.add(resolve(dir));
   }
+  syncTrees();
 }
 
 function enqueue(job: Job): void {

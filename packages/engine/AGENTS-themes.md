@@ -37,6 +37,17 @@ theme: { name: "docs" | "blog" | "<npm 包名>" | "./本地路径", options?: Th
 ## 槽位契约（生成器写死 tag 名，主题提供实现）
 
 - `mp-layout` 站点骨架：input `{ site, tree, style, nav, head, content, search? }`
+- **i18n 站点另传三个可选输入**（单语言站点不传——不传时的标记必须逐字节不变，
+  dogfood 产物有逐字节比对；docs/i18n-design.md §4.5）：
+  - `lang?` → `<html lang=input.lang>`：未知时**不输出属性**（别写 `?? "en"`——会给
+    中文单语言站猜出 `lang="en"`）；
+  - `home?` = 当前语言的着陆 URL（顶栏 logo 链接；缺省 `/`）；
+  - `languages?` = `[{ code, label, current, href }]`（生成的布局渲染期算好的切换器
+    数据）：docs 主题据此渲染切换器，blog 主题暂未实现。
+  i18n 下 `site` / `tree` 是**当前语言**的数据——语言由生成的布局从
+  `$global.url.pathname` 选，主题不自己算。
+- **简洁模式的 `>` 有歧义**：`<if=input.languages && input.languages.length > 1>`
+  编译失败（` > ` 被当成标签结束），必须写 `<if=(…)>`。任何含 `>` 的属性表达式同理。
 - `mp-page` 页面骨架：input `{ page: { data, segments, headings }, nav: { prev, next }, flat }`
   （page = 虚拟模块导出；nav = page-nav.js 从 sidebar flat 序算的邻居）
 - `SidebarNode = { type: "page", title, href } | { type: "group", title, href?, children }`
@@ -56,10 +67,14 @@ theme: { name: "docs" | "blog" | "<npm 包名>" | "./本地路径", options?: Th
   加名 → mp-layout 加亮/暗两个 token 块（**暗块必须紧跟亮块**——同特异性全靠
   顺序）→ 组件级差异加在预设区尾部。
 - mp-sidebar 渲染侧边栏树，active 态由页尾脚本按 location.pathname 标注。
+- 语言切换器（i18n）：顶栏搜索槽位之后，`input.languages` 存在且多于一种语言才渲染。
+  当前语言 = `.mp-site` 文本（`aria-current`），其余 = `.mp-icon-button` 链接（显示大写
+  code，`title`/`aria-label` = label，带 `hreflang`）；零新增 CSS、零 JS。
 
 ## 内置 blog 主题（themes/blog）
 
 - 无侧边栏顶栏（nav 走顶栏链接）+ 时间序文章流；tree/style 接收但忽略。
+- i18n：只接 `lang` / `home`（`<html lang>` + logo 链接），切换器未实现。
 - mp-page 按 frontmatter `layout` 分流：`post`（缺省，日期头 + 较早/较新）/
   `home`（hero + 最近 8 篇）/ `list`（全量归档倒序）/ `page`（纯文档式）。
 - 推荐 schema：title（必填）/ date / description / layout。

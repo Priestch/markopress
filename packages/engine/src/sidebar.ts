@@ -5,7 +5,6 @@
 // 排序链取四家共识骨架——frontmatter order > 文件名数字前缀 > index 置顶 > localeCompare；
 // 树在生成期算死（不学 Nextra 全量 pageMap 进客户端 + 每导航 O(n) normalize——SSG 形态
 // 无此约束，且 5000 页夹具下每页 HTML 内嵌整树的写放大只能靠集合过滤控制）。
-import { routeFor } from "./plugins.ts";
 
 export interface SidebarPageNode {
   type: "page";
@@ -23,10 +22,17 @@ export interface SidebarGroupNode {
 }
 export type SidebarNode = SidebarPageNode | SidebarGroupNode;
 
-/** 输入 = gen-routes 已有的投影（title/date/description 来自 frontmatter，order 可选） */
+/**
+ * 输入 = gen-routes 的路由表投影（title/date/description 来自 frontmatter，order 可选）。
+ * **结构按 id、链接按 route**：id 是 store id（相对集合 base 的路径），树形分组按它
+ * 派生（a/b → 分组 a → 页 /a/b；index → 所在分组的入口链接）；route 是页面 URL
+ * （含 route.prefix），href 按它。侧边栏跟内容目录——route.prefix 只改链接不改结构
+ * （否则带前缀的集合多出一层分组，分语言侧边栏就不再与默认语言同形）。
+ */
 export interface SidebarEntryInput {
   collection: string;
   id: string;
+  route: string;
   title?: string;
   order?: number;
   /** ISO 字符串（z.coerce.date 的序列化形态）；sortBy: "date" 的排序键 + flat 元数据 */
@@ -67,6 +73,8 @@ interface MutableGroup {
   href?: string;
   children: Array<MutableNode>;
   order?: number;
+  /** 占用入口位（目录 index）的集合——同目录 index 来自别的集合时据此让位 */
+  collection?: string;
 }
 type MutableNode =
   | (SidebarPageNode & { order?: number; date?: string; description?: string })
@@ -81,7 +89,7 @@ export function buildSidebar(
   // 分组（目录）顺序不受影响：目录不是时间实体。
   const dates = new Map<string, number>();
   if (opts?.sortBy === "date") {
-    for (const e of entries) if (e.date) dates.set(routeFor(e.id), Date.parse(e.date));
+    for (const e of entries) if (e.date) dates.set(e.route, Date.parse(e.date));
   }
   const root: MutableGroup = { type: "group", title: "", children: [] };
   const groups = new Map<string, MutableGroup>([["", root]]);
@@ -102,6 +110,12 @@ export function buildSidebar(
     return group;
   }
 
+  // 根 index（id "index"）= 树顶首页。多个集合都带根 index 时（route.prefix 让它们的
+  // URL 不同——如分语言集合落进同一个侧边栏）route "/" 的是站点首页，其余根 index 是
+  // 各自集合的着陆页：降为顶层普通页，不互相覆盖。
+  const rootIndexes = entries.filter((e) => e.id === "index");
+  const home = rootIndexes.find((e) => e.route === "/") ?? rootIndexes[0];
+
   for (const entry of entries) {
     const segments = entry.id.split("/");
     const dir = segments.slice(0, -1).join("/");
@@ -109,16 +123,33 @@ export function buildSidebar(
 
     if (last === "index") {
       // index 页 = 所在目录的分类入口：标题/顺序提升为分组属性（Docusaurus 约定），
-      // 自身不再作为子项出现。根 index（id "index"）是站点首页 → 树顶平铺页。
+      // 自身不再作为子项出现。根 index → 树顶平铺的首页（分语言各建一棵树时，它指向
+      // 该语言的着陆页，如 /zh——与默认语言的树同形）。
+      const group = groupFor(dir);
+      // 入口位按集合区分：同一目录的 index 已被另一个集合占用（同样是 route.prefix 让
+      // 同 id 条目共存的场景）时，后来者作为普通页留在组内，不从导航里消失
+      const taken =
+        dir === "" ? entry !== home : group.collection !== undefined && group.collection !== entry.collection;
+      if (taken) {
+        group.children.push({
+          type: "page",
+          title: entry.title ?? (dir === "" ? "Home" : group.title),
+          href: entry.route,
+          order: entry.order,
+          date: entry.date,
+          description: entry.description,
+        });
+        continue;
+      }
       if (dir === "") {
-        root.href = routeFor(entry.id);
-        root.title = entry.title ?? "Home";
-        root.order = entry.order ?? Number.NEGATIVE_INFINITY;
+        group.href = entry.route;
+        group.title = entry.title ?? "Home";
+        group.order = entry.order ?? Number.NEGATIVE_INFINITY;
       } else {
-        const group = groupFor(dir);
-        group.href = routeFor(entry.id);
+        group.href = entry.route;
         group.title = entry.title ?? group.title;
         group.order = entry.order ?? group.order;
+        group.collection = entry.collection;
       }
       continue;
     }
@@ -127,7 +158,7 @@ export function buildSidebar(
     groupFor(dir).children.push({
       type: "page",
       title: entry.title ?? humanize(base),
-      href: routeFor(entry.id),
+      href: entry.route,
       order: entry.order ?? prefixOrder,
       date: entry.date,
       description: entry.description,

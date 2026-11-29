@@ -142,5 +142,7 @@ export const bad: string = getCollection('blog')[0].data.nonexistent`,
 			() => true,
 		)
 		expect(failed).toBe(true)
-	})
+		// 本测试 spawn 两次 tsc（约 2.5s 空载、整套并发 + 机器有别的负载时 5s+）：
+		// 5s 默认超时是给进程内单测的，这里按外部进程编译给余量
+	}, 30_000)
 })

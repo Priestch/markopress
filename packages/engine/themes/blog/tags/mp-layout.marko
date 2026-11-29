@@ -6,6 +6,8 @@
 //   site    站名          nav     顶栏链接（{href,label}[]，themeOptions.nav）
 //   content 页面 render body     search? 功能槽位 render body（插件 slots 声明 gating）
 //   tree/style 忽略（docs 主题概念，透传兼容）
+//   lang?   <html lang>（i18n：生成布局渲染期推导；单语言站不传 ⇒ 不输出属性）
+//   home?   顶栏站名链接（当前语言的着陆 URL；缺省 "/"）——languages 切换器暂未实现（R1 只做 docs）
 //
 // 暗色与令牌：与 theme-docs 同机制（data-theme 属性 + <html-script> pre-paint；
 // --mp-* 令牌在此声明，engine 内置机械内容样式吃同一套令牌）。主题状态不进
@@ -98,7 +100,7 @@
 </style>
 
 <!DOCTYPE html>
-<html>
+<html lang=input.lang>
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -120,7 +122,7 @@
 </head>
 <body>
   <header class="mp-topbar">
-    <a class="mp-site" href="/">${input.site}</a>
+    <a class="mp-site" href=(input.home ?? "/")>${input.site}</a>
     <nav class="mp-nav">
       <for|item| of=(input.nav ?? [])>
         <a href=item.href>${item.label}</a>

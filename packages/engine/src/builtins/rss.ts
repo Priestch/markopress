@@ -10,6 +10,8 @@
 //   应走 pageData 缓存或按需渲染的独立通道）。
 // - date 取 frontmatter 的 dateField（默认 "date"）；无日期的条目排尾部、不输出
 //   pubDate（RSS 2.0 允许 item 级 pubDate 缺省）。
+import { localeSuffix, type LocaleSettingsLike } from "./locale.ts";
+
 export interface RssOptions {
   /** 站点绝对地址（不带尾斜杠），如 "https://example.com" */
   site: string;
@@ -17,7 +19,10 @@ export interface RssOptions {
   title?: string;
   /** feed 描述（channel.description 必填，缺省空串） */
   description?: string;
-  /** 聚合的集合名；缺省 = 全部集合 */
+  /**
+   * 聚合的集合名；缺省 = 全部集合。多语言站缺省只含默认语言（一份 feed 一种语言）——
+   * 要别的语言的 feed 显式写展开名（如 ["docs@zh"]）
+   */
   collections?: string[];
   /** 条目数上限（截断在排序之后）；缺省 = 不限 */
   limit?: number;
@@ -52,6 +57,8 @@ interface RssCtx {
   };
   urlOf(collection: string, id: string): string | null;
   setData(name: string, value: unknown): Promise<void>;
+  /** 多语言设置（未声明 i18n = undefined） */
+  i18n?: LocaleSettingsLike;
 }
 
 function toIso(value: unknown): string | undefined {
@@ -74,9 +81,15 @@ export function rss(options: RssOptions): PluginHooks {
     ],
 
     async contentSynced(ctx) {
-      const collectionNames = options.collections ?? Object.keys(ctx.config.collections);
+      const explicit = options.collections;
+      const collectionNames = explicit ?? Object.keys(ctx.config.collections);
       const items: Array<RssItem & { sortKey: number }> = [];
       for (const collection of collectionNames) {
+        // 多语言站缺省只出默认语言（docs@zh 这类展开集合跳过）；显式列出 = 用户要它
+        if (!explicit) {
+          const locale = localeSuffix(collection, ctx.i18n);
+          if (locale !== undefined && locale !== ctx.i18n?.defaultLocale) continue;
+        }
         for (const entry of ctx.store.values(collection)) {
           const path = ctx.urlOf(collection, entry.id);
           // route:false 的集合无 per-entry URL——订阅项点了没地方去，跳过

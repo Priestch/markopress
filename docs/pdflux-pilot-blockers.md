@@ -9,7 +9,7 @@
 
 | # | 阻塞 | 归属 | 影响 | 状态（2026-11-11 复核） |
 |---|---|---|---|---|
-| 1 | i18n 双模式设计（pdflux 运行时切换 / nanodoc 构建期双产物） | markopress | 高——卡着陆页文案抽取与 /en | 未开工（engine 无任何 locale 能力） |
+| 1 | i18n 双模式设计（pdflux 运行时切换 / nanodoc 构建期双产物） | markopress | 高——卡着陆页文案抽取与 /en | **构建期半边设计已定稿**（docs/i18n-design.md，2026-11-23：集合展开 + 渲染期 $global 推 locale；R1 待实施）。运行时半边维持 app 层路线 |
 | 2 | dev proxy：实现 + 透传 + 本地链路 | markopack → markopress | 高——卡 /blog 本地开发 | **已解决（本地源码链路跑通，dev/build 均验收）**。用户拍板「不发版，先用本地代码」——markopress 侧透传已提交（46bc488，dev.proxy commit，含 `link:` 绝对路径）；markopack 侧改动仍在其工作区，待 changesets 发版 |
 | 3 | Strapi loader `contentPath` 默认值 | markopress | 低——试点已用选项绕过 | **已修（2026-11-11 入库）**：默认改扁平形状 `content` / `medias`（生产实例 102 条实测）；组件包装形态显式传参——设计稿 §3 已记默认值修正 |
 | 4 | CSS 管线配方（less 双侧 + bootstrap modifyVars + postcss） | markopress 文档（依赖 #2 本地链路） | 中——卡样式平移 | 对象形 server 合并已在 markopack 工作区可用 |

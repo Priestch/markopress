@@ -10,10 +10,14 @@
 // 增量：changed 轮 O(变更)——变更/删除页 discard 其节文档，变更页重渲染后 add，
 // 其余文档不动；随后整体序列化一次（write-if-changed，无变化零文件事件）。
 import MiniSearch from "minisearch";
+import { baseNameOf, type LocaleSettingsLike } from "./locale.ts";
 import { SEARCH_OPTIONS, type SearchDoc } from "./search-options.ts";
 
 export interface SearchOptions {
-  /** 纳入索引的集合名；缺省 = 全部集合（perf 夹具这类大集合应显式排除） */
+  /**
+   * 纳入索引的集合名；缺省 = 全部集合（perf 夹具这类大集合应显式排除）。多语言站按
+   * 基名命中：["docs"] 也含展开名 docs@zh（R1 索引全部语言；按语言分索引是 R2）
+   */
   collections?: string[];
   /** entry.data 里当作页面标题的字段名；默认 "title" */
   titleField?: string;
@@ -83,6 +87,8 @@ interface SearchCtx {
   urlOf(collection: string, id: string): string | null;
   render(entry: SearchEntry): Promise<{ segments: Array<{ type: string; html: string }> }>;
   setData(name: string, value: unknown): Promise<void>;
+  /** 多语言设置（未声明 i18n = undefined） */
+  i18n?: LocaleSettingsLike;
 }
 
 interface SearchContentChange {
@@ -179,7 +185,16 @@ export function search(options: SearchOptions = {}) {
     },
 
     async contentSynced(ctx: SearchCtx, changed?: SearchContentChange): Promise<void> {
-      const names = new Set(options.collections ?? Object.keys(ctx.config.collections));
+      const declared = options.collections;
+      const names = new Set(declared ?? Object.keys(ctx.config.collections));
+      if (declared && ctx.i18n) {
+        // 显式写集合名时按基名命中：["docs"] 也纳入展开集合 docs@zh
+        for (const collection of Object.keys(ctx.config.collections)) {
+          if (!names.has(collection) && names.has(baseNameOf(collection, ctx.i18n))) {
+            names.add(collection);
+          }
+        }
+      }
 
       const docsOf = async (collection: string, entry: SearchEntry): Promise<SearchDoc[]> => {
         const url = ctx.urlOf(collection, entry.id);

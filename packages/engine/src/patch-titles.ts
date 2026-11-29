@@ -8,9 +8,9 @@
 // （保留主题渲染的站名标题）。dev 期不跑（显示站名——已知边界，记 CLAUDE.md）。
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { DataEntry } from "./content/index.ts";
+import type { ContentConfig, DataEntry } from "./content/index.ts";
 import { ensureSynced } from "./content.ts";
-import { routeFor } from "./plugins.ts";
+import { projectPage } from "./gen-routes.ts";
 
 function escapeHtml(value: string): string {
   return value
@@ -45,6 +45,26 @@ function walkHtml(dir: string, base: string, out: Array<string>): void {
   }
 }
 
+/**
+ * route → { title, description }（标题补写的查找表；导出供测试）。全部集合——标题补写
+ * 不受侧边栏集合过滤影响。键 = 路由表投影的 route（projectPage——与 dist 文件路径
+ * 同源；带 route.prefix 的集合落 /<prefix>/…，裸 store id 会让同 id 的另一个集合顶掉
+ * 真实页面的标题）；route: false 的集合没有页面，不进表。
+ */
+export function titleIndex(
+  config: ContentConfig,
+  entriesOf: (collection: string) => Array<DataEntry>,
+): Map<string, { title?: string; description?: string }> {
+  const byRoute = new Map<string, { title?: string; description?: string }>();
+  for (const [name, collectionConfig] of Object.entries(config.collections)) {
+    for (const entry of entriesOf(name)) {
+      const page = projectPage(name, collectionConfig.route, entry);
+      if (page) byRoute.set(page.route, { title: page.title, description: page.description });
+    }
+  }
+  return byRoute;
+}
+
 /** 爬取完成后调用：遍历 dist HTML，按路由补 title/description。返回补写页数。 */
 export async function patchTitles(distRoot: string): Promise<number> {
   // Vite 多环境构建下 closeBundle 每环境触发一次，早次调用时产物未落——静默跳过，
@@ -52,15 +72,7 @@ export async function patchTitles(distRoot: string): Promise<number> {
   if (!readdirSyncSafe(distRoot)) return 0;
   const { store, config, theme } = await ensureSynced();
   const template = theme.options.titleTemplate ?? "%s";
-
-  // route → { title, description }（全部集合——标题补写不受侧边栏集合过滤影响）
-  const byRoute = new Map<string, { title?: string; description?: string }>();
-  for (const name of Object.keys(config.collections)) {
-    for (const entry of store.values(name) as Array<DataEntry>) {
-      const data = entry.data as { title?: string; description?: string };
-      byRoute.set(routeFor(entry.id), { title: data.title, description: data.description });
-    }
-  }
+  const byRoute = titleIndex(config, (name) => store.values(name));
 
   let patched = 0;
   const files: Array<string> = [];

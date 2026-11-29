@@ -3,7 +3,7 @@
  * 第二步接虚拟模块后形态不变——getCollection/getEntry 的签名就是留给它的门）。
  */
 import { getGenerateDigest } from './digest.ts'
-import type { ContentConfig, DataEntry, Loader } from './types.ts'
+import type { CollectionConfig, ContentConfig, DataEntry, Loader } from './types.ts'
 import type * as z from 'zod'
 
 export type {
@@ -66,11 +66,14 @@ export function defineLoader(loader: Loader): Loader {
 /**
  * 定义一个集合（在 content config 模块里用）。schema 可省（data 透传不校验）。
  * 与 Astro 不同处：没有 legacy 类型分支，只有 content_layer 一种集合。
+ * route 是 gen 层的路由关切（CollectionConfig.route：{ prefix } 解耦目录与 URL；false = 不产
+ * per-entry 路由）——运行时一直透传，类型此前漏了声明。
  */
 export function defineCollection<S extends z.ZodType>(config: {
 	schema?: S
 	loader: Loader
-}): { schema?: S; loader: Loader } {
+	route?: CollectionConfig['route']
+}): { schema?: S; loader: Loader; route?: CollectionConfig['route'] } {
 	assertValidLoader(config.loader)
 	return config
 }

@@ -31,6 +31,9 @@ Loader: ({ collection, store, meta, logger, parseData, generateDigest, ... }) =>
         # loader 只写自己 collection 的 scoped store 视图；需要的工具全部由 ctx 注入
         # 可选增量面：handleFileChange(ctx, event)（单文件事件，O(1) 路径）+ watchDirs
         # （app watcher 据此注册监听）。形状是我们自己的（deltas #11），watch 不进包
+        # glob() 的声明选项经 globOptions(loader) 读回（WeakMap 登记，Loader 形状不变）：
+        # 装配层据此重建变体 loader（i18n 集合展开换 base/pattern，src/i18n.ts）。
+        # 本层不认 i18n——展开只是多几个集合，store/digest/untouched 零改动
 
 DataEntry (我们的形状): { id, slug, data, body?, contentType, digest, filePath? }
 
@@ -42,6 +45,8 @@ DataEntry (我们的形状): { id, slug, data, body?, contentType, digest, fileP
 
 zod:   parseData 在 ctx 里，data 必须过 schema 才能进 store；错误信息带 entry id/路径
 typegen: 从 schema 生成 .markopress/content.d.ts（对齐 marko-run 的 .marko-run/routes.d.ts 习惯）
+        schemaOf 选项 = 集合名 → schema 来源名：装配层造出的集合名（i18n 展开名 docs@zh）
+        不在用户 config 的类型里，映射回基名；对本层只是个映射表
 持久化: devalue，先按集合单 chunk
 ```
 
