@@ -52,7 +52,7 @@ await dev({
   adapter: staticAdapter(),
   rspack: mpRspack(),
   // 站点级 dev.proxy（config.dev 透传；Vite server.proxy 同形状——dev 期反代远端
-  // API 绕开 CORS，build 不受影响）。markopack dev proxy 是未发版本地特性
+  // API 绕开 CORS，build 不受影响）。需 markopack ≥ 0.5.0（dev proxy 自该版起在 npm）
   proxy: devOptions?.proxy,
 });
 
