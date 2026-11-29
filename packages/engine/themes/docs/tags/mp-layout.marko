@@ -7,6 +7,11 @@
 //   content marko-run 布局融合注入的页面 render body（<${input.content}/>）
 //   search? 可选功能槽位 render body（生成器在有插件声明 slots: ["mp-search"] 时注入；
 //           主题只定位置，实现归插件包。缺省 = 无搜索插件，不渲染）
+//   lang?   <html lang>（i18n：生成布局渲染期从 $global.url 推导；单语言站不传 ⇒ 不输出属性）
+//   home?   顶栏 logo 链接（当前语言的着陆 URL：默认语言 "/"，其余 "/<code>"；缺省 "/"）
+//   languages? 语言切换数据 [{ code, label, href, current }]（i18n 站点才有；见下方顶栏注释）
+//
+// 三个可选项的共同点：缺省时输出与从前逐字节一致（属性值为 undefined 时 Marko 不输出该属性）。
 //
 // 暗色（themes.md §5 四家共识）：html[data-theme] 属性 + head 内联脚本 pre-paint 解析
 // （亮/暗/系统三态，localStorage 键 markopress-theme）+ data-theme-choice 暴露选择供用户 CSS。
@@ -268,7 +273,7 @@ import MpSidebar from "./mp-sidebar.marko";
 </style>
 
 <!DOCTYPE html>
-<html data-style=(input.style ?? "default")>
+<html lang=input.lang data-style=(input.style ?? "default")>
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -297,12 +302,28 @@ import MpSidebar from "./mp-sidebar.marko";
     <button class="mp-icon-button mp-sidebar-toggle" data-mp-sidebar-toggle aria-label="Toggle sidebar">
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="3" x2="21" y1="6" y2="6"/><line x1="3" x2="21" y1="12" y2="12"/><line x1="3" x2="21" y1="18" y2="18"/></svg>
     </button>
-    <a class="mp-site" href="/">${input.site}</a>
+    <a class="mp-site" href=(input.home ?? "/")>${input.site}</a>
     <span class="mp-topbar-spacer"/>
     <!-- 可选功能槽位（render body；生成器在有插件声明槽位时经 <@search> 注入，见 AGENTS.md）：
          主题决定位置（此处 = 顶栏），插件决定实现。input.search 缺省 = 无搜索插件，什么都不渲染 -->
     <if=input.search>
       <${input.search}/>
+    </if>
+    <!-- 语言切换（i18n）：数据 = 生成布局渲染期算好的 switchTargets——当前页在目标语言有配对
+         就链到配对页，缺译链到该语言根。当前语言 = 加粗文本，其余语言各一个图标按钮（显示
+         code，title/aria-label = label），纯 <a> 零 JS。样式复用 .mp-site / .mp-icon-button，
+         排列走内联 style：不新增 CSS 规则，单语言站点的样式块逐字节不变 -->
+    <if=(input.languages && input.languages.length > 1)>
+      <nav class="mp-locales" aria-label="Language" style="display: inline-flex; align-items: center; gap: 4px">
+        <for|lang| of=input.languages>
+          <if=lang.current>
+            <span class="mp-site" lang=lang.code aria-current="true" title=lang.label>${lang.code.toUpperCase()}</span>
+          </if>
+          <else>
+            <a class="mp-icon-button" href=lang.href hreflang=lang.code lang=lang.code title=lang.label aria-label=("Switch to " + lang.label) style="font-size: 13px; font-weight: 600">${lang.code.toUpperCase()}</a>
+          </else>
+        </for>
+      </nav>
     </if>
     <button class="mp-icon-button mp-theme-toggle" data-mp-theme-toggle aria-label="Toggle theme" title="Theme (light / dark / system)">
       <svg data-icon="light" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>

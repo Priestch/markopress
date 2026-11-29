@@ -13,6 +13,7 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   ContentSyncer,
+  type CollectionConfig,
   type ContentConfig,
   generateTypes,
   getGenerateDigest,
@@ -27,15 +28,18 @@ import {
   type MarkdownRenderer,
   type RenderedMarkdown,
 } from "./markdown/index.ts";
+import { expandCollections, type CollectionLocale } from "./i18n.ts";
 import { ENGINE_PACKAGE_ROOT, ROOT } from "./paths.ts";
 import { generateVirtualTypes } from "./virtual-types.ts";
 import {
   assertNoLiteralSecrets,
   enqueueContentSynced,
+  type I18nSettings,
   type MarkoPressConfig,
   type MarkoPressPlugin,
   type PluginCtx,
   type ThemeOptions,
+  normalizeI18nConfig,
   routeFor,
   routeIdFor,
   validateNamespace,
@@ -92,6 +96,10 @@ export interface SyncedContent {
   dev: MarkoPressConfig["dev"];
   /** 图片管线 v2 设置（config.images 归一化后透传；images.ts / content-modules 消费） */
   images: ImagesSettings;
+  /** 多语言设置（config.i18n 归一化；undefined = 未声明——零配置路径） */
+  i18n: I18nSettings | undefined;
+  /** 集合名 → 语言归属（i18n 集合展开的产物；未声明 i18n = 空表）——gen-routes 分语言建树 / 配对表的依据 */
+  collectionLocales: Map<string, CollectionLocale>;
   /** SSG 显式页面清单（config.ssg 透传；仅 rspack-build 消费——参数路由枚举） */
   ssg: MarkoPressConfig["ssg"];
   /** 全量 contentSynced 的完成信号。build 必须等待（产物要齐）；dev 可不阻塞 */
@@ -239,8 +247,12 @@ async function setup(): Promise<SyncedContent> {
   // 全量重跑（schema/loader/route 全覆盖；代价 = strapi 等远端集合重拉，config
   // 编辑低频，可接受）。
   const configDigest = (await getGenerateDigest())(readFileSync(CONFIG_FILE, "utf-8"));
+  // i18n 集合展开（docs/i18n-design.md §4.1，决策 H）：loadConfig 之后、构造 ContentConfig 之前。
+  // 声明经 config 文件 digest 进配置指纹——改 locales 即 clearAll 全量重建，零新增失效代码。
+  const i18n = normalizeI18nConfig(merged.i18n);
+  const expanded = expandCollections((merged.collections ?? {}) as Record<string, CollectionConfig>, i18n);
   const config: ContentConfig = {
-    collections: (merged.collections ?? {}) as ContentConfig["collections"],
+    collections: expanded.collections,
     digest: configDigest,
   };
   // plugins 归一化：覆盖配置（perf/blog spike）可以不带插件键
@@ -261,12 +273,29 @@ async function setup(): Promise<SyncedContent> {
   await syncer.sync(config);
   // 运行时读 API（getCollection/getEntry）注入；未来换虚拟模块装载，形状不变
   setContentStore(store);
+  // i18n：404 页只有默认语言一份（marko-run 的 NotFound 是根特例，locale 目录里的 404.md
+  // 落不了路由）。装配期给出可动作的错误，而不是让它在路由前缀校验 / 插件 urlOf 里
+  // 以费解的形式炸开
+  if (i18n) {
+    for (const [name, info] of expanded.locales) {
+      if (info.locale === i18n.defaultLocale) continue;
+      const file = store.scopedStore(name).get("404")?.filePath;
+      if (!file) continue;
+      throw new Error(
+        `[markopress] ${relative(ROOT, resolve(info.base, file))}：多语言站点的 404 页只有一份，放在默认语言（${i18n.defaultLocale}）目录——删除这个文件。各语言 URL 下的 404 外壳（侧边栏、语言）自动跟随 URL，正文用默认语言的 404.md`,
+      );
+    }
+  }
   await generateTypes({
     config,
     importSpecifier: relative(dirname(TYPES_FILE), CONFIG_FILE)
       .replaceAll("\\", "/")
       .replace(/\.ts$/, ""),
     outPath: TYPES_FILE,
+    // 展开名（docs@zh）不在用户 config 的类型里：schema 推断映射回基名
+    schemaOf: Object.fromEntries(
+      [...expanded.locales].filter(([name, info]) => name !== info.baseName).map(([name, info]) => [name, info.baseName]),
+    ),
   });
   await generateVirtualTypes(config, join(ROOT, ".markopress", "virtual.d.ts"));
 
@@ -300,6 +329,7 @@ async function setup(): Promise<SyncedContent> {
       return routeFor(routeIdFor(route?.prefix, id));
     },
     setData: (name, value) => writePluginData(name, value).then(() => {}),
+    i18n,
   };
   // 全量 contentSynced：后台链（同插件串行，失败逐插件日志降级——不阻塞 setup）。
   // build 调用方 await pluginsReady（rspack-shared prepare / vite build 的 config 钩子）。
@@ -342,6 +372,8 @@ async function setup(): Promise<SyncedContent> {
     ],
     dev: pressConfig.dev,
     images,
+    i18n,
+    collectionLocales: expanded.locales,
     ssg: pressConfig.ssg,
     pluginsReady,
   };

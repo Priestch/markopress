@@ -46,6 +46,15 @@ export interface GlobOptions {
 	generateId?: (options: GenerateIdOptions) => string
 }
 
+/** glob() 的声明选项，按 loader 实例登记。装配层读回它重建变体（i18n 集合展开按语言改写
+ *  base/pattern）；经 WeakMap 而非 loader 对象上的字段——Loader 契约形状不变。 */
+const declaredOptions = new WeakMap<Loader, GlobOptions>()
+
+/** 内置 glob loader → 声明选项；非 glob loader（自定义/strapi）= undefined（兼作识别） */
+export function globOptions(loader: Loader): GlobOptions | undefined {
+	return declaredOptions.get(loader) ?? undefined
+}
+
 /** 相对 base 的 entry 路径 → file URL。encodeURI + 转义 # ?，防 `name:` 被当 URL scheme（上游 #17762/#18199）。 */
 function resolveEntryUrl(entry: string, base: URL): URL {
 	return new URL('./' + encodeURI(entry).replace(/[#?]/g, encodeURIComponent), base)
@@ -183,7 +192,7 @@ export function glob(globOptions: GlobOptions): Loader {
 		return { id, changed }
 	}
 
-	return {
+	const loader: Loader = {
 		name: 'glob',
 		watchDirs: [
 			globOptions.base instanceof URL
@@ -264,4 +273,6 @@ export function glob(globOptions: GlobOptions): Loader {
 			return { handled: true, changed: result.changed ? [result.id] : [], removed: [] }
 		},
 	}
+	declaredOptions.set(loader, globOptions)
+	return loader
 }

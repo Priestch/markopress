@@ -29,6 +29,16 @@ import { ROOT } from "./paths.ts";
 export const PLUGIN_VIRTUAL_PREFIX = "virtual:mp/plugin/";
 export const PLUGIN_DATA_DIR = join(ROOT, ".markopress", "plugin-data");
 
+/**
+ * 路由段规则：集合路由前缀的段（routeIdFor）与 i18n locale code 共用同一来源——字母数字/
+ * 连字符/下划线（支持 zh-CN）。locale code 同时用作 URL 首段、<html lang> 与 hreflang 值
+ * （BCP-47 形状由用户自负，引擎只管它能安全地当路由段）。
+ */
+const ROUTE_SEGMENT_RE = /^[A-Za-z0-9_-]+$/;
+
+/** locale code 兼作 site.json 里 locales[<code>] 的键：Object 原型上的名字会顶掉/读不到条目 */
+const RESERVED_LOCALE_CODES = new Set(["__proto__", "prototype", "constructor"]);
+
 export interface HandlerRoute {
   /** 如 "/sitemap.xml"；v0 须为无参数路由（不含 $ 段） */
   path: string;
@@ -56,6 +66,12 @@ export interface PluginCtx {
   urlOf(collection: string, id: string): string | null;
   /** 产出数据模块 → .markopress/plugin-data/<name>.js + virtual:mp/plugin/<name> */
   setData(name: string, value: unknown): Promise<void>;
+  /**
+   * 多语言设置（未声明 i18n = undefined）。声明后 config.collections 含展开名：默认语言
+   * 保持原名（docs），其余语言带后缀（docs@zh）。按语言的产出按这个约定 + 本字段识别
+   * （内置 rss/search 的做法见 builtins/locale.ts，第三方插件同路）。
+   */
+  i18n?: I18nSettings;
 }
 
 export interface MarkoPressPlugin {
@@ -170,6 +186,68 @@ export function normalizeImagesConfig(config?: ImagesConfig): ImagesSettings {
   };
 }
 
+/**
+ * i18n 配置（config.i18n；docs/i18n-design.md §1.1）。站点级：声明后引擎按目录约定把每个
+ * glob 集合展开成 N 份 per-locale 集合——默认语言读 base 根（URL 无前缀），其余语言读
+ * base/<locale>/（URL 带 /<locale> 前缀）；侧边栏 / prev-next 按语言各建一棵树。
+ * 不声明 i18n = 现状逐字节不变。
+ */
+export interface I18nConfig {
+  /** 根路径语言 */
+  defaultLocale: string;
+  /** 全部语言（须含 defaultLocale）：字符串 = code（label 同值）；对象可带 label（切换器显示名）/ site（该语言的站名覆盖） */
+  locales: Array<string | { code: string; label?: string; site?: string }>;
+}
+
+/** ensureSynced 期定形（下游不再判空；undefined = 未声明 i18n） */
+export interface I18nSettings {
+  defaultLocale: string;
+  /** 声明序；label 缺省 = code */
+  locales: Array<{ code: string; label: string; site?: string }>;
+}
+
+/** config.i18n → I18nSettings（纯函数；装配期 fail fast：code 过段规则 / code 重复 / defaultLocale 缺失）。未声明 ⇒ undefined。 */
+export function normalizeI18nConfig(config: I18nConfig | undefined): I18nSettings | undefined {
+  if (config === undefined) return undefined;
+  if (typeof config !== "object" || config === null) {
+    throw new Error(`[markopress] config.i18n must be an object ({ defaultLocale, locales })`);
+  }
+  const { defaultLocale, locales } = config;
+  if (typeof defaultLocale !== "string" || !ROUTE_SEGMENT_RE.test(defaultLocale) || RESERVED_LOCALE_CODES.has(defaultLocale)) {
+    throw new Error(
+      `[markopress] config.i18n.defaultLocale 非法："${String(defaultLocale)}"（只允许字母数字/连字符/下划线，如 "en"、"zh-CN"）`,
+    );
+  }
+  if (!Array.isArray(locales) || locales.length === 0) {
+    throw new Error(
+      `[markopress] config.i18n.locales 必须是非空数组，且包含 defaultLocale "${defaultLocale}"`,
+    );
+  }
+  const codes = new Set<string>();
+  const normalized: I18nSettings["locales"] = locales.map((entry) => {
+    const item =
+      typeof entry === "string"
+        ? ({ code: entry } as { code: string; label?: string; site?: string })
+        : entry;
+    const { code } = item ?? {};
+    if (typeof code !== "string" || !ROUTE_SEGMENT_RE.test(code) || RESERVED_LOCALE_CODES.has(code)) {
+      throw new Error(
+        `[markopress] config.i18n.locales 里的 code 非法："${String(code)}"（只允许字母数字/连字符/下划线）`,
+      );
+    }
+    if (codes.has(code)) throw new Error(`[markopress] config.i18n.locales 里 code 重复："${code}"`);
+    codes.add(code);
+    const label = typeof item.label === "string" && item.label ? item.label : code;
+    return typeof item.site === "string" && item.site ? { code, label, site: item.site } : { code, label };
+  });
+  if (!codes.has(defaultLocale)) {
+    throw new Error(
+      `[markopress] config.i18n.defaultLocale "${defaultLocale}" 不在 locales 里（${[...codes].join(", ")}）`,
+    );
+  }
+  return { defaultLocale, locales: normalized };
+}
+
 export interface MarkoPressConfig {
   /** 站点级 head 条目（与主题无关——换主题不丢统计/字体；经 sidebar.json → 生成器 → 主题） */
   head?: Array<HeadEntry>;
@@ -179,6 +257,12 @@ export interface MarkoPressConfig {
    * 分发——collections 子树单独算 store digest，与内容层包的契约零耦合。
    */
   collections?: Record<string, unknown>;
+  /**
+   * 多语言（docs/i18n-design.md）：声明后每个 glob 集合按目录约定展开——默认语言读
+   * base 根，其余语言读 base/<locale>/（URL 带 /<locale> 前缀）。i18n 声明经 config 文件
+   * digest 进配置指纹：改 locales 即全量重建，零新增失效代码。
+   */
+  i18n?: I18nConfig;
   plugins: Array<MarkoPressPlugin>;
   /**
    * markdown 管线配置（R1）：unified 直通 + shiki。核心配置而非插件——
@@ -287,7 +371,7 @@ export function routeIdFor(prefix: string | undefined, id: string): string {
     );
   }
   for (const segment of prefix.split("/")) {
-    if (!/^[A-Za-z0-9_-]+$/.test(segment)) {
+    if (!ROUTE_SEGMENT_RE.test(segment)) {
       throw new Error(
         `[markopress] 集合路由前缀非法："${prefix}"（段 "${segment}"——只允许字母数字/连字符/下划线，段间单斜杠分隔）`,
       );

@@ -30,6 +30,7 @@ import { IMAGE_MODULE_PREFIX, renderImageModule } from "./image-modules.ts";
 import { generateRoutes } from "./gen-routes.ts";
 import { PAGES_DIR } from "./paths.ts";
 import { SEGMENT_PREFIX, VSEG_DIR } from "./segments.ts";
+import { outermostDirs } from "./watch-dirs.ts";
 import {
   enqueueContentSynced,
   PLUGIN_DATA_DIR,
@@ -51,6 +52,8 @@ export function markopressPlugin(): Plugin {
   let knownDigests = new Map<string, string>();
   const loadedCollections = new Set<string>();
   let watchDirs = new Set<string>();
+  /** 已交给 server.watcher 的树根（watchDirs 去嵌套后的最外层） */
+  let watchedRoots = new Set<string>();
   let queue: Array<Job> = [];
   let draining = false;
 
@@ -84,13 +87,17 @@ export function markopressPlugin(): Plugin {
   /** config 里新出现的 watchDirs 补进 watcher（config 编辑可能新增集合/base） */
   function adoptWatchDirs(server: ViteDevServer, config: ContentConfig): void {
     for (const collection of Object.values(config.collections)) {
-      for (const dir of collection.loader.watchDirs ?? []) {
-        const abs = resolve(dir);
-        if (!watchDirs.has(abs)) {
-          watchDirs.add(abs);
-          server.watcher.add(abs);
-        }
-      }
+      for (const dir of collection.loader.watchDirs ?? []) watchDirs.add(resolve(dir));
+    }
+    syncWatchRoots(server);
+  }
+
+  /** 只把最外层目录交给 watcher（嵌套的 base 由外层递归覆盖，见 watch-dirs.ts） */
+  function syncWatchRoots(server: ViteDevServer): void {
+    for (const dir of outermostDirs(watchDirs)) {
+      if (watchedRoots.has(dir)) continue;
+      watchedRoots.add(dir);
+      server.watcher.add(dir);
     }
   }
 
@@ -190,7 +197,7 @@ export function markopressPlugin(): Plugin {
     },
 
     configureServer(server) {
-      for (const dir of watchDirs) server.watcher.add(dir);
+      syncWatchRoots(server);
       server.watcher.on("all", (event, file) => {
         if (typeof file !== "string") return;
         if (file === CONFIG_FILE) {

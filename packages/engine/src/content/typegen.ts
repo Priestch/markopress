@@ -34,12 +34,18 @@ export interface GenerateTypesOptions {
 	importSpecifier: string
 	/** 生成文件路径，如 '<root>/.markopress/content.d.ts' */
 	outPath: string
+	/**
+	 * 集合名 → 推断 schema 所用的 config 键（缺省 = 集合名自己）。i18n 集合展开名
+	 * （docs@zh）不在用户 config 的类型里——映射回基名（docs）：两份集合同一 schema。
+	 */
+	schemaOf?: Record<string, string>
 }
 
 /** 生成类型文件；返回是否真的写入（内容未变 ⇒ false）。 */
 export async function generateTypes(options: GenerateTypesOptions): Promise<boolean> {
 	const lines = Object.entries(options.config.collections).map(([name, collection]) => {
-		const type = collection.schema ? `InferEntrySchema<'${name}'>` : 'Record<string, unknown>'
+		const source = options.schemaOf?.[name] ?? name
+		const type = collection.schema ? `InferEntrySchema<'${source}'>` : 'Record<string, unknown>'
 		return `\t\t'${name}': ${type}`
 	})
 	const content = TEMPLATE.replace(
