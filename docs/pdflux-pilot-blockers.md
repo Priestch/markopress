@@ -249,7 +249,7 @@ chatdoc 主站 guide 迁移牵出：loader 的 data 映射写死 pdflux-changelo
 | # | 反馈 | 根因 | 状态 |
 |---|---|---|---|
 | C1 | `search()` 对 data-only 集合报错，阻塞 ⌘K | `ctx.render` 对无 body entry 抛错（11-13 只修了页面模块那处），search 整轮中止且 build 仍 exit 0；全量轮失败后 `index` 留下空壳，后续增量把残缺索引当完整产物写出去 | **已修**：`ctx.render` 无 body 返回空结果（判定抽到 `src/entry-render.ts`，两处共用）+ search 全量轮「建完再提交」；dogfood 改回 `search()` |
-| D1 | 插件失败不阻断 build | `runContentSynced` 逐插件吞错；与本文档 §4「build 硬失败」相反 | 待修 |
+| D1 | 插件失败不阻断 build | `runContentSynced` 逐插件吞错；与本文档 §4「build 硬失败」相反 | **已修**：按 MARKOPRESS_PHASE 分流——build 首个失败即硬失败（报错带插件名 + cause），dev 维持日志降级；串行链存活（下一轮照常） |
 | E1 | sitemap 不含自定义页 | 只遍历集合 × urlOf；`/404` 反而被收进去 | 待修 |
 | F1 | 自定义页拿不到插件槽位 | 槽位接线只在 `_content/+layout.marko`；404 包装同样没接 | 待修 |
 | G1 | 撤掉插件后 `plugin-data/` 不清理 | `writePluginData` 只写不删（是 D1「静默上旧数据」的前提） | 待修 |

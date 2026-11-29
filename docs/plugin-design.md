@@ -162,7 +162,10 @@ dev 单文件编辑（新增共享函数 `applyContentChange(event)`，两路 wa
 config 变更（content.config.ts / markopress.config.ts 任一）：resetSynced → 全部重来
 （配置指纹不同 ⇒ store clearAll，既有机制不变）。
 
-失败语义：build 中插件抛错 = 硬失败（报错带插件名）；dev = 日志降级、该插件本轮跳过。
+失败语义：build 中插件抛错 = 硬失败（报错带插件名，原始错误挂 cause；实现 = runContentSynced
+按 MARKOPRESS_PHASE 分流——与图片管线同一个开关，首个失败即停）；dev = 日志降级、该插件
+本轮跳过（串行链存活，下一轮不受上一轮拒绝影响）。dev 启动的全量轮在置 phase 之前执行，
+env 未设时按 dev 语义处理。
 
 ## 5. 三个试金石走查
 

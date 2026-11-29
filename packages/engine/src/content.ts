@@ -327,7 +327,8 @@ async function setup(): Promise<SyncedContent> {
     setData: (name, value) => writePluginData(name, value).then(() => {}),
     i18n,
   };
-  // 全量 contentSynced：后台链（同插件串行，失败逐插件日志降级——不阻塞 setup）。
+  // 全量 contentSynced：后台链（同插件串行；dev 失败逐插件日志降级——不阻塞 setup，
+  // build 失败 reject——由 await pluginsReady 的调用方上抛，见 plugins.ts runContentSynced）。
   // build 调用方 await pluginsReady（rspack-shared prepare / vite build 的 config 钩子）。
   const pluginsReady = enqueueContentSynced(pressConfig.plugins, pluginCtx, undefined);
 

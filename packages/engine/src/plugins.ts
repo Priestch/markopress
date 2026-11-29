@@ -537,8 +537,13 @@ export function validatePluginSlots(plugins: Array<MarkoPressPlugin>): void {
 // ── contentSynced 编排（全局单链：同插件串行、跨插件按声明序）──────────────
 
 /**
- * 串行执行插件的 contentSynced。失败语义：逐插件降级——每个失败都带插件名日志后继续
- * （build 下数据缺失会让下游 handler 模块解析失败硬停，插件名已在日志里）。
+ * 串行执行插件的 contentSynced。失败语义（plugin-design §4，下游反馈 D1）：
+ *   build = 硬失败——第一个出错的插件让整轮 reject，报错带插件名、原始错误挂 cause
+ *   （此前逐插件吞错只打日志，坏插件的数据照样缺席/沿用旧文件，build 还 exit 0）；
+ *   dev   = 日志降级——带插件名打日志，该插件本轮跳过，后面的插件照跑。
+ * build / dev 由 MARKOPRESS_PHASE 区分（与图片管线同一个开关）。dev 启动的全量轮
+ * 在 rspack-dev 置 phase 之前执行（prepare 内 await pluginsReady）——env 未设时按
+ * dev 语义处理，恰是想要的行为。
  */
 export async function runContentSynced(
   plugins: Array<MarkoPressPlugin>,
@@ -551,6 +556,12 @@ export async function runContentSynced(
       await plugin.contentSynced(ctx, changed);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
+      if (process.env.MARKOPRESS_PHASE === "build") {
+        throw new Error(
+          `[markopress] plugin "${plugin.name}" contentSynced failed — build aborted: ${message}`,
+          { cause: error },
+        );
+      }
       console.error(`[markopress] plugin "${plugin.name}" contentSynced failed: ${message}`);
     }
   }
@@ -559,14 +570,17 @@ export async function runContentSynced(
 /** 进程级单飞链：保证同插件的 contentSynced 绝不并发（全量/增量共用一条队列）。 */
 let syncChain: Promise<void> = Promise.resolve();
 
-/** 入队一次 contentSynced。返回的 promise 在本轮跑完时 resolve（错误已在内部日志）。 */
+/**
+ * 入队一次 contentSynced。返回的 promise 在本轮跑完时 resolve；build 语义下失败
+ * reject（await pluginsReady 的调用方上抛，rspack-shared prepare / vite config 钩子）。
+ * 链自身吞错以存活：上一轮拒绝不断链，下一轮照常入队执行。
+ */
 export function enqueueContentSynced(
   plugins: Array<MarkoPressPlugin>,
   ctx: PluginCtx,
   changed: ContentChange | undefined,
 ): Promise<void> {
   const run = syncChain.then(() => runContentSynced(plugins, ctx, changed));
-  // 链自身吞错（runContentSynced 已逐插件日志，不会抛；防御性兜底）
   syncChain = run.catch(() => {});
   return run;
 }
