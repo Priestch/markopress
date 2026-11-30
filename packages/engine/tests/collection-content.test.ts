@@ -19,7 +19,12 @@ vi.mock("../src/content.ts", () => ({
   ensureSynced: async () => fixture.synced,
   resetSynced: vi.fn(),
 }));
-vi.mock("../src/paths.ts", () => ({ ROOT: fixture.root, PAGES_DIR: join(fixture.root, "pages") }));
+// 部分替身：只改站点根，引擎自身模块的解析（ENGINE_MODULE_PREFIX / engineFile）保持真身
+vi.mock("../src/paths.ts", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/paths.ts")>()),
+  ROOT: fixture.root,
+  PAGES_DIR: join(fixture.root, "pages"),
+}));
 vi.mock("../src/gen-routes.ts", () => ({ generateRoutes: async () => ({ routes: [], written: [] }) }));
 vi.mock("../src/images-owners.ts", () => ({
   entryAssetDigest: async () => "",

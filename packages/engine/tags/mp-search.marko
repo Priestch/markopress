@@ -27,8 +27,10 @@ static async function loadEngine(): Promise<MiniSearch<SearchDoc> | null> {
       import("minisearch"),
       import("virtual:mp/plugin/search"),
     ]);
-    // loadJSON 要 options（含函数，不序列化）——与服务端建索引共用 src/search-options.ts
-    const { SEARCH_OPTIONS } = await import("../src/builtins/search-options.ts");
+    // loadJSON 要 options（含函数，不序列化）——与服务端建索引共用 src/builtins/search-options.ts。
+    // 经引擎说明符而非 ../src 相对路径：本文件原样进 npm 包，那里只有 dist/（见 paths.ts engineFile）
+    const { SEARCH_OPTIONS }: typeof import("../src/builtins/search-options.ts") =
+      await import("virtual:mp/engine/builtins/search-options");
     cache.engine = MiniSearchCtor.loadJSON(JSON.stringify(data.index), SEARCH_OPTIONS);
     return cache.engine;
   } catch {

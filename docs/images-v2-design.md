@@ -144,7 +144,10 @@ import { entries } from "virtual:mp/collection/changelog"
   （resolveCache + 磁盘变体让后续即时）。`<@catch>` 兜 dev 期错误可视化。`$!{html}` 包在
   `<div style="display:contents">` 里（硬约束 2 同款 concise 陷阱规避；display:contents
   使包裹盒不参与布局）。实际实现：
-  `server import { resolveImageTagHtml } from "../src/images.ts"`，`<await|html|=resolveImageTagHtml(input)>`。
+  `server import { resolveImageTagHtml } from "virtual:mp/engine/images"`
+  （引擎说明符——tags/ 原样进 npm 包，不能写 `../src/*.ts`，见 `src/paths.ts` 的 `engineFile`；
+  且只能具名绑定：浏览器编译把 server import 换成裸声明，模块顶层解引用会炸页面加载），
+  `<await|html|=resolveImageTagHtml(input)>`。
 - **零 JS 约束的守住（实测）**：`server import`（cheatsheet 规则 10）让浏览器编译产物
   **零 import 零引用**——@marko/compiler 5.42 双平台探针编译 + 狗粮客户端 bundle 无
   sharp/内容层引用双重实证。组件形态 ≠ 组件运行时，产物仍是构建期静态 HTML。

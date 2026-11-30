@@ -65,9 +65,18 @@ workspace 绿 ≠ npm 包能用（exports 拦截、node_modules 路径改写都�
 cd packages/engine && pnpm pack --pack-destination /tmp
 mkdir /tmp/smoke && cd /tmp/smoke && npm init -y && npm pkg set type=module
 npm i /tmp/markopress-X.Y.Z.tgz zod
-# 写最小 .markopress/config.ts（theme: { name: "docs" }）+ content/index.md
-npx markopress build   # 产出 dist/server/public 即通过
+# 写最小 .markopress/config.ts（theme: { name: "docs" }，plugins: [search()]）+ content/index.md
+npx markopress build    # 产出 dist/server/public
+grep -rl "Cannot find module" dist/server/public/static/js    # 必须无输出
 ```
+
+**「构建成功」不是通过标准**：解析失败的 import 本是构建期错误，但包在 try/catch 里的
+动态 `import()` 会被 Rspack 降级成 warning——而 markopack 的 build 输出连 warning 都不
+打印。0.2.0/0.3.0 就是这样全绿发出的：`tags/mp-search.marko` 引用了 npm 包里不存在的
+`../src/*.ts`，浏览器产物里是一段运行期必抛的桩，线上搜索永远「尚未就绪」。所以冒烟
+站点必须挂上 `search()`（否则 `<mp-search>` 不进包），并用上面那条 grep 查产物；
+`tags/` 与 `src/` 里的同类写法另有单测拦（`tests/engine-modules.test.ts`——其中 dist
+形态的分支只在引擎构建后生效，release 脚本先 build 后 test，发布闸正好覆盖）。
 
 ## 历史存档
 
