@@ -259,6 +259,8 @@ export function rss(opts: { collection: string; site: string; limit?: number }):
    ⇒ 机制：插件注册面声明 `slots: ["mp-search"]`（装配期 `validatePluginSlots` 撞名/命名空间
    fail fast）→ gen-routes 在 +layout.marko 生成 `<@search><mp-search/></@search>` 属性体
    （无声明则不生成）→ 主题在选定位位置 `<if=input.search><${input.search}/></if>`。
+   接线共三处（`src/layout-shape.ts` 唯一事实源，tests 断言三处一致）：`_content/+layout.marko`
+   （组 layout）、根 `+404.marko`（内容 404）、`mpLayout` opt-in 的用户页包装（F1）。
    **位置归主题，实现归插件，可选性由生成器 gating**——换搜索方案 = 换声明同槽位的插件包。
 2. **MiniSearch options 双端同源**：`loadJSON(json, options)` 不序列化函数（tokenize），
    服务端建索引与浏览器重建必须共用一份配置（`src/search-options.ts`）；CJK 需自定义

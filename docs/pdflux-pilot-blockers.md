@@ -251,7 +251,7 @@ chatdoc 主站 guide 迁移牵出：loader 的 data 映射写死 pdflux-changelo
 | C1 | `search()` 对 data-only 集合报错，阻塞 ⌘K | `ctx.render` 对无 body entry 抛错（11-13 只修了页面模块那处），search 整轮中止且 build 仍 exit 0；全量轮失败后 `index` 留下空壳，后续增量把残缺索引当完整产物写出去 | **已修**：`ctx.render` 无 body 返回空结果（判定抽到 `src/entry-render.ts`，两处共用）+ search 全量轮「建完再提交」；dogfood 改回 `search()` |
 | D1 | 插件失败不阻断 build | `runContentSynced` 逐插件吞错；与本文档 §4「build 硬失败」相反 | **已修**：按 MARKOPRESS_PHASE 分流——build 首个失败即硬失败（报错带插件名 + cause），dev 维持日志降级；串行链存活（下一轮照常） |
 | E1 | sitemap 不含自定义页 | 只遍历集合 × urlOf；`/404` 反而被收进去 | **已修**：新增 `routesGenerated` 钩子（generateRoutes 末尾带三来源定稿路由表通知插件），sitemap 改收集型消费（挡 plugin handler/参数模式串/`/404`）；rss 的 `/404` 一并挡掉 |
-| F1 | 自定义页拿不到插件槽位 | 槽位接线只在 `_content/+layout.marko`；404 包装同样没接 | 待修 |
+| F1 | 自定义页拿不到插件槽位 | 槽位接线只在 `_content/+layout.marko`；404 包装同样没接 | **已修（临时方案，站级默认/组件形态另议）**：页面 `export const mpLayout = true / "./shell.marko"` opt-in 外壳——gen 期静态读源码（注释/模板串感知，非字面量 fail fast；`mp` 导出前缀为引擎保留），dev 编辑即批末重生成包装；Layout 调用形状收敛 `src/layout-shape.ts` 唯一事实源（组 layout / 404 / 用户包装三处消费 + 一致性测试），404 槽位遗漏一并修，契约变更须在 changeset 单列（release.md） |
 | G1 | 撤掉插件后 `plugin-data/` 不清理 | `writePluginData` 只写不删（是 D1「静默上旧数据」的前提）；改为首行 owner 标记 + generateRoutes 末尾差集清理（无标记老文件也删） | 已修 |
 | H1 | 两处文档对 taglib 发现机制描述相反 | 探测只认模板就近 package 的 deps/peer/dev，不跨包；已统一 5 处错误说法（AGENTS-themes.md / background.md ×2 / plugin-design.md / gen-routes.ts），以「内置主题在 engine 包内直接可见、外部主题须自行声明依赖或显式 import」为准 | 已修 |
 

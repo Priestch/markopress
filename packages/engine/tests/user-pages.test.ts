@@ -5,10 +5,18 @@
 // NotFound 身位），包装不进 _pages/。
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { pruneGeneratedTree } from "../src/gen-routes.ts";
-import { mergeUserPages, scanUserPages, userPageFileFor } from "../src/user-pages.ts";
+import { layoutTemplate, notFoundTemplate, pruneGeneratedTree } from "../src/gen-routes.ts";
+import type { I18nSettings } from "../src/plugins.ts";
+import {
+  type MpLayoutValue,
+  mergeUserPages,
+  readMpLayout,
+  scanUserPages,
+  userPageFileFor,
+  userPageWrapperSource,
+} from "../src/user-pages.ts";
 
 let root: string;
 let pagesDir: string;
@@ -24,11 +32,17 @@ beforeEach(() => {
 });
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 
-const writePage = (rel: string): void => {
+const writePage = (rel: string, source = "<p>page</p>"): void => {
   const file = join(pagesDir, rel);
   mkdirSync(join(file, ".."), { recursive: true });
-  writeFileSync(file, "<p>page</p>");
+  writeFileSync(file, source);
 };
+
+// mpLayout 包装选项（假主题与 i18n.test.ts 同款——Layout 开标签断言不含路径）
+const theme = { dir: "/repo/packages/engine/themes/docs", tagsDir: "tags" };
+const opts = () => ({ theme, slots: [] as Array<string>, genDir: dirname(routesDir) });
+const merge = (taken: Map<string, string> = new Map()) =>
+  mergeUserPages(pagesDir, routesDir, taken, opts());
 
 describe("scanUserPages 文件名映射与命名禁令", () => {
   it("index → /；嵌套目录 → 深路径；非 .marko 不产路由", () => {
@@ -68,14 +82,14 @@ describe("scanUserPages 文件名映射与命名禁令", () => {
 describe("mergeUserPages 薄包装与镜像清理", () => {
   it("写入包装（显式 import 用户真身）+ 幂等（二次零写入）", () => {
     writePage("about.marko");
-    const first = mergeUserPages(pagesDir, routesDir, new Map());
+    const first = merge(new Map());
     expect(first.written).toEqual(["_pages/about+page.marko"]);
     const wrapper = join(routesDir, "_pages", "about+page.marko");
     expect(readFileSync(wrapper, "utf-8")).toContain(
       `import Page from "../../../pages/about.marko"`,
     );
     expect(readFileSync(wrapper, "utf-8")).toContain("<Page ...input/>");
-    const second = mergeUserPages(pagesDir, routesDir, new Map());
+    const second = merge(new Map());
     expect(second.written).toEqual([]);
     expect(second.removed).toEqual([]);
   });
@@ -83,45 +97,175 @@ describe("mergeUserPages 薄包装与镜像清理", () => {
   it("路由撞车 fail fast：报冲突双方", () => {
     writePage("index.marko");
     const taken = new Map([["/", '集合 entry "index"']]);
-    expect(() => mergeUserPages(pagesDir, routesDir, taken)).toThrow(
+    expect(() => merge(taken)).toThrow(
       /pages\/index\.marko.*集合 entry "index"/,
     );
   });
 
   it("404 特例：包装落 routes 根（marko-run NotFound 身位），不进 _pages/；撤走后标记复位", () => {
     writePage("404.marko");
-    const first = mergeUserPages(pagesDir, routesDir, new Map());
+    const first = merge(new Map());
     expect(first.hasNotFoundPage).toBe(true);
     expect(existsSync(join(routesDir, "+404.marko"))).toBe(true);
     expect(existsSync(join(routesDir, "_pages", "404+page.marko"))).toBe(false);
     expect(first.written).toContain("+404.marko");
     // 根级文件的删除归 gen-routes 根清理（hasNotFoundPage → expectedRoot），这里只验标记
     rmSync(join(pagesDir, "404.marko"));
-    const after = mergeUserPages(pagesDir, routesDir, new Map());
+    const after = merge(new Map());
     expect(after.hasNotFoundPage).toBe(false);
   });
 
   it("嵌套 index 折叠 merge 面（blockers #8）：包装落 _pages/guide+page.marko；与显式同名页撞车 fail fast", () => {
     writePage("guide/index.marko");
-    const merged = mergeUserPages(pagesDir, routesDir, new Map());
+    const merged = merge(new Map());
     expect(merged.written).toContain("_pages/guide+page.marko");
     expect(existsSync(join(routesDir, "_pages", "guide+page.marko"))).toBe(true);
     // 折叠把「目录 index」与「显式同名页」收进同一 URL——taken 渐进占用，后者 fail fast
     writePage("guide.marko");
-    expect(() => mergeUserPages(pagesDir, routesDir, new Map())).toThrow(/路由撞车/);
+    expect(() => merge(new Map())).toThrow(/路由撞车/);
   });
 
   it("删源 → 包装清理；pages 空 → _pages 目录消失", () => {
     writePage("a.marko");
     writePage("b.marko");
-    mergeUserPages(pagesDir, routesDir, new Map());
+    merge(new Map());
     rmSync(join(pagesDir, "b.marko"));
-    const after = mergeUserPages(pagesDir, routesDir, new Map());
+    const after = merge(new Map());
     expect(after.removed).toContain("(removed) _pages/b+page.marko");
     expect(existsSync(join(routesDir, "_pages", "a+page.marko"))).toBe(true);
     rmSync(join(pagesDir, "a.marko"));
-    mergeUserPages(pagesDir, routesDir, new Map());
+    merge(new Map());
     expect(existsSync(join(routesDir, "_pages"))).toBe(false);
+  });
+
+  it("mpLayout 变更 → 包装按需重写（dev 批末 generateRoutes 重读源码的 merge 面）", () => {
+    writePage("about.marko");
+    expect(merge(new Map()).written).toContain("_pages/about+page.marko"); // 裸页
+    writePage("about.marko", "export const mpLayout = true\n\n<p>x</p>");
+    const wrapper = join(routesDir, "_pages", "about+page.marko");
+    expect(merge(new Map()).written).toContain("_pages/about+page.marko"); // 重写为外壳
+    expect(readFileSync(wrapper, "utf-8")).toContain("<Layout ");
+    writePage("about.marko"); // 撤销导出 → 回裸页（同样重写）
+    expect(merge(new Map()).written).toContain("_pages/about+page.marko");
+    expect(readFileSync(wrapper, "utf-8")).not.toContain("<Layout ");
+    expect(merge(new Map()).written).toEqual([]); // 内容编辑（非 mpLayout）零写入
+  });
+
+  it("用户 404 同样支持 mpLayout（包装在 routes 根，site.json 引用深一档）", () => {
+    writePage("404.marko", "export const mpLayout = true\n\n<p>x</p>");
+    expect(merge(new Map()).written).toContain("+404.marko");
+    const wrapper = readFileSync(join(routesDir, "+404.marko"), "utf-8");
+    expect(wrapper).toContain(`import site from "../site.json"`);
+    expect(wrapper).toContain("<Layout ");
+    expect(wrapper).toContain("<Page ...input/>");
+  });
+});
+
+describe("readMpLayout 静态解析（gen 期读源码，不执行页面代码）", () => {
+  const read = (source: string): MpLayoutValue | undefined => {
+    writePage("about.marko", source);
+    return readMpLayout(join(pagesDir, "about.marko"), "pages/about.marko", pagesDir);
+  };
+
+  it("true / false / 未声明", () => {
+    expect(read("export const mpLayout = true\n\n<p>x</p>")).toBe(true);
+    expect(read("export const mpLayout = false;\n<p>x</p>")).toBe(false);
+    expect(read("<p>x</p>")).toBe(undefined);
+  });
+
+  it("字符串路径（单双引号）；不存在 / 非 .marko / 在 pages 内 fail fast", () => {
+    mkdirSync(join(root, "components"), { recursive: true });
+    writeFileSync(join(root, "components", "shell.marko"), "<nav>shell</nav>");
+    expect(read('export const mpLayout = "../components/shell.marko"\n<p>x</p>')).toBe(
+      "../components/shell.marko",
+    );
+    expect(read("export const mpLayout = '../components/shell.marko'\n<p>x</p>")).toBe(
+      "../components/shell.marko",
+    );
+    expect(() => read('export const mpLayout = "../components/missing.marko"\n<p>x</p>')).toThrow(/不存在/);
+    expect(() => read('export const mpLayout = "../components/shell"\n<p>x</p>')).toThrow(/\.marko/);
+    // 壳在 pages/ 内会被当成页面产出多余路由——fail fast 指路
+    writePage("in-pages.marko", "<nav/>");
+    expect(() => read('export const mpLayout = "./in-pages.marko"\n<p>x</p>')).toThrow(/pages\/ 内/);
+  });
+
+  it("非字面量 / let / var fail fast——不静默当裸页", () => {
+    expect(() => read("export const mpLayout = cfg.layout\n<p>x</p>")).toThrow(/只认字面量/);
+    expect(() => read("export const mpLayout = `./x.marko`\n<p>x</p>")).toThrow(/只认字面量/);
+    expect(() => read("export let mpLayout = true\n<p>x</p>")).toThrow(/const/);
+  });
+
+  it("注释与示例字样不生效（感知面：静默路径只剩写法不合法 → 大声报错）", () => {
+    // 行注释收尾的合法配置
+    expect(read("export const mpLayout = true // 主题外壳\n<p>x</p>")).toBe(true);
+    // 跨行块注释 / 行注释掉的配置
+    expect(read("/*\nexport const mpLayout = true\n*/\n<p>x</p>")).toBe(undefined);
+    expect(read("// export const mpLayout = true\n<p>x</p>")).toBe(undefined);
+    // 模板串里的示例字样（文档页放用法示例的场景）不误当配置
+    expect(read("export const sample = `\nexport const mpLayout = true\n`\n<p>sample</p>")).toBe(undefined);
+    // 字符串里的 // 不是注释（URL 常见）——剥离不误伤
+    expect(read('export const url = "https://x.test/a"\nexport const mpLayout = true\n<p>x</p>')).toBe(true);
+    // 缩进的 export（Marko 编译器本就拒绝顶层缩进 export）不命中
+    expect(read("<p>x</p>\n  export const mpLayout = true")).toBe(undefined);
+  });
+});
+
+describe("userPageWrapperSource 三形态", () => {
+  it("默认 / false = 纯透传（原始薄包装，字节不变）", () => {
+    writePage("about.marko");
+    const bare = `import Page from "../../../pages/about.marko"\n\n<Page ...input/>\n`;
+    const wrapperDir = join(routesDir, "_pages");
+    expect(userPageWrapperSource(join(pagesDir, "about.marko"), wrapperDir, undefined, opts())).toBe(bare);
+    expect(userPageWrapperSource(join(pagesDir, "about.marko"), wrapperDir, false, opts())).toBe(bare);
+  });
+
+  it("true = 主题外壳：site.json/Layout import + Page 作 body + 插件槽位接线", () => {
+    writePage("about.marko");
+    const src = userPageWrapperSource(join(pagesDir, "about.marko"), join(routesDir, "_pages"), true, {
+      ...opts(),
+      slots: ["mp-search"],
+    });
+    expect(src).toContain(`import site from "../../site.json"`);
+    expect(src).toMatch(/import Layout from "[^"]*\/mp-layout\.marko"/);
+    expect(src.indexOf("<Layout ")).toBeLessThan(src.indexOf("<Page ...input/>"));
+    expect(src.indexOf("<Page ...input/>")).toBeLessThan(src.indexOf("</Layout>"));
+    expect(src).toContain("<@search>");
+    // i18n 站点：与组 layout 同款渲染期语言推导
+    const i18nSrc = userPageWrapperSource(join(pagesDir, "about.marko"), join(routesDir, "_pages"), true, {
+      ...opts(),
+      i18n: {} as I18nSettings,
+    });
+    expect(i18nSrc).toContain("<const/locale=(localeOf($global.url.pathname))>");
+    expect(i18nSrc).toContain("lang=locale");
+  });
+
+  it("字符串 = 自定义壳：显式 import 用户 shell（无主题 props），槽位照接", () => {
+    writePage("about.marko");
+    mkdirSync(join(root, "components"), { recursive: true });
+    writeFileSync(join(root, "components", "shell.marko"), "<nav>shell</nav>");
+    const src = userPageWrapperSource(
+      join(pagesDir, "about.marko"),
+      join(routesDir, "_pages"),
+      "../components/shell.marko",
+      { ...opts(), slots: ["mp-search"] },
+    );
+    expect(src).toContain(`import Layout from "../../../components/shell.marko"`);
+    expect(src).toContain("<@search>");
+    expect(src).not.toContain("site.json"); // 壳的契约归作者，不硬塞主题数据
+  });
+});
+
+describe("Layout 调用形状三处一致（layout-shape 唯一事实源）", () => {
+  const openOf = (source: string): string => source.split("\n").find((line) => line.startsWith("<Layout "))!;
+  it("mpLayout 包装 === 根 404（同为 body 传法）；组 layout = 同 props + content 属性", () => {
+    writePage("about.marko");
+    const wrapper = userPageWrapperSource(join(pagesDir, "about.marko"), join(routesDir, "_pages"), true, opts());
+    const notFound = notFoundTemplate(theme, "docs");
+    const layout = layoutTemplate(theme, [], undefined);
+    expect(openOf(wrapper)).toBe(openOf(notFound));
+    expect(openOf(layout)).toBe(openOf(notFound).replace(/>$/, " content=input.content>"));
+    // 404 槽位遗漏修复（F1 附带）：notFoundTemplate 现在接收 slots
+    expect(notFoundTemplate(theme, "docs", undefined, ["mp-search"])).toContain("<@search>");
   });
 });
 

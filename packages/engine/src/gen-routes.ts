@@ -22,9 +22,10 @@
 // i18n（docs/i18n-design.md §4.3）：路由/文件名经既有 routeIdFor/pageFileFor 自动出语言前缀，
 // 生成器主循环零特殊分支；分语言建树在 buildSiteData——一棵树只装一种语言的页面。
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { join, relative } from "node:path";
+import { dirname, join, relative } from "node:path";
 import type { CollectionConfig, DataEntry } from "./content/index.ts";
 import { ensureSynced } from "./content.ts";
+import { slotBodyLines, themeLayoutParts } from "./layout-shape.ts";
 import {
   alternatesFor,
   type AlternatePair,
@@ -182,22 +183,26 @@ export function notFoundTemplate(
   theme: { dir: string; tagsDir: string },
   collection: string,
   i18n?: I18nSettings,
+  slots: Array<string> = [],
 ): string {
+  // Layout 调用形状（props/槽位）走 layout-shape 唯一事实源——与 _content 组 layout、
+  // mpLayout 用户页包装三处一致（tests 兜底）。F1 修复补上槽位：404 此前是唯一
+  // 没接插件 UI 的外壳页。
+  const parts = themeLayoutParts(theme, ROUTES_DIR, dirname(ROUTES_DIR), i18n, "body");
   const base = relative(ROUTES_DIR, join(theme.dir, theme.tagsDir)).replaceAll("\\", "/");
   return [
     `import { data, segments, headings } from "virtual:mp/content/${collection}/404"`,
     `import { neighbors } from "../page-nav.js"`,
-    `import site from "../site.json"`,
-    ...(i18n ? [`import { localeOf, switchTargets } from "../i18n.js"`] : []),
+    parts.siteImport,
+    ...(parts.i18nImport ? [parts.i18nImport] : []),
     `import Page from "${base}/mp-page.marko"`,
-    `import Layout from "${base}/mp-layout.marko"`,
+    parts.layoutImport,
     ``,
-    ...(i18n ? [`<const/locale=(localeOf($global.url.pathname))>`] : []),
-    i18n
-      ? `<Layout site=site.locales[locale].site nav=site.nav head=site.head tree=site.locales[locale].tree style=site.style lang=locale home=site.locales[locale].root languages=switchTargets($global.url.pathname)>`
-      : `<Layout site=site.site nav=site.nav head=site.head tree=site.tree style=site.style>`,
+    ...parts.prelude,
+    parts.open,
     `  <Page page={ data, segments, headings } nav=neighbors("/404"${i18n ? ", site.locales[locale].flat" : ""}) flat=${i18n ? "site.locales[locale].flat" : "site.flat"}/>`,
-    `</Layout>`,
+    ...slotBodyLines(slots),
+    parts.close,
     ``,
   ].join("\n");
 }
@@ -226,22 +231,19 @@ export function layoutTemplate(
   // 等）仍走 taglib 发现——插件名唯一、且从生成物（app 根就近）解析，无撞名面。
   // options.css 不在此注入——Marko 编译器丢弃模板内未引用的 side-effect import，
   // 载体是 .markopress/entry.ts（content.ts writeConventions）
-  const base = relative(join(ROUTES_DIR, "_content"), join(theme.dir, theme.tagsDir)).replaceAll("\\", "/");
-  const bodies = slots
-    .filter((slot) => slot !== "mp-layout" && slot !== "mp-page")
-    .map((slot) => [`  <@${slot.replace(/^mp-/, "")}>`, `    <${slot}/>`, `  </@${slot.replace(/^mp-/, "")}>`])
-    .flat();
+  //
+  // 调用形状（props + 槽位）走 layout-shape 唯一事实源，与 404 / mpLayout 用户页
+  // 包装共用；content 用属性传法（marko-run 组 layout 的 input.content 转发）。
+  const parts = themeLayoutParts(theme, join(ROUTES_DIR, "_content"), dirname(ROUTES_DIR), i18n, "attr");
   return [
-    `import site from "../../site.json"`,
-    ...(i18n ? [`import { localeOf, switchTargets } from "../../i18n.js"`] : []),
-    `import Layout from "${base}/mp-layout.marko"`,
+    parts.siteImport,
+    ...(parts.i18nImport ? [parts.i18nImport] : []),
+    parts.layoutImport,
     ``,
-    ...(i18n ? [`<const/locale=(localeOf($global.url.pathname))>`] : []),
-    i18n
-      ? `<Layout site=site.locales[locale].site nav=site.nav head=site.head tree=site.locales[locale].tree style=site.style lang=locale home=site.locales[locale].root languages=switchTargets($global.url.pathname) content=input.content>`
-      : `<Layout site=site.site nav=site.nav head=site.head tree=site.tree style=site.style content=input.content>`,
-    ...bodies,
-    `</Layout>`,
+    ...parts.prelude,
+    parts.open,
+    ...slotBodyLines(slots),
+    parts.close,
     ``,
   ].join("\n");
 }
@@ -463,11 +465,15 @@ export async function generateRoutes(): Promise<GenerateResult> {
   }
 
   const written: Array<string> = [];
+  // 插件功能槽位（三处消费：_content 组 layout / 根 404 / mpLayout opt-in 的用户页
+  // 包装）。slots 集变化 ⇔ config 变化 ⇔ resetSynced 全量重建路径，与 md 编辑批次
+  // 无关，死锁纪律不受影响（组 layout 的既有论证对三个消费点同样成立）。
+  const pluginSlots = [...new Set(plugins.flatMap((p) => p.slots ?? []))];
   for (const p of pages) {
     // 404 是根特例（marko-run 约定无路径前缀）；根无 layout ⇒ 外壳在包装内显式包
     const is404 = p.id === "404";
     const source = is404
-      ? notFoundTemplate(theme, p.collection, i18n)
+      ? notFoundTemplate(theme, p.collection, i18n, pluginSlots)
       : pageTemplate(theme, p.collection, p.id, p.route, p.locale);
     (is404 ? expectedRoot : expectedContent).add(p.file);
     if (writeIfChanged(is404 ? join(ROUTES_DIR, p.file) : join(CONTENT_DIR, p.file), source)) {
@@ -476,7 +482,7 @@ export async function generateRoutes(): Promise<GenerateResult> {
   }
   if (writeIfChanged(
     join(CONTENT_DIR, "+layout.marko"),
-    layoutTemplate(theme, [...new Set(plugins.flatMap((p) => p.slots ?? []))], i18n),
+    layoutTemplate(theme, pluginSlots, i18n),
   )) written.push("_content/+layout.marko");
   if (writeIfChanged(SITE_FILE, `${JSON.stringify(siteJson, null, 2)}\n`)) written.push("../site.json");
   // 旧名残留清理（sidebar.json → site.json 改名期，一次自愈）
@@ -508,7 +514,13 @@ export async function generateRoutes(): Promise<GenerateResult> {
   // 用户自定义页通道（§4.1）：撞车校验 + 薄包装落盘 + _pages/ 镜像差集自管。
   // 用户 404 的包装在 routes 根（mergeUserPages 已分流）——并入根级期望集，
   // 撤走时由根级差集清理接管；与集合 404 的共存冲突经 taken（"/404"）fail fast。
-  const merged = mergeUserPages(PAGES_DIR, ROUTES_DIR, taken);
+  // theme/slots/i18n 供 mpLayout opt-in 的包装形态（layout-shape 唯一事实源）。
+  const merged = mergeUserPages(PAGES_DIR, ROUTES_DIR, taken, {
+    theme,
+    slots: pluginSlots,
+    genDir: dirname(ROUTES_DIR),
+    ...(i18n ? { i18n } : {}),
+  });
   if (merged.hasNotFoundPage) expectedRoot.add("+404.marko");
   for (const page of merged.pages) routeTable.push({ path: page.route, origin: "user" });
   written.push(...merged.written, ...merged.removed);
