@@ -31,6 +31,7 @@ import {
 import { expandCollections, type CollectionLocale } from "./i18n.ts";
 import { ENGINE_PACKAGE_ROOT, ROOT } from "./paths.ts";
 import { generateVirtualTypes } from "./virtual-types.ts";
+import { renderEntry } from "./entry-render.ts";
 import {
   assertNoLiteralSecrets,
   enqueueContentSynced,
@@ -48,6 +49,7 @@ import {
   normalizeImagesConfig,
   type ImagesSettings,
   writePluginData,
+  pluginCtxFor,
 } from "./plugins.ts";
 
 export { ROOT };
@@ -306,20 +308,15 @@ async function setup(): Promise<SyncedContent> {
   // 静态 import 这些模块，文件必须已存在（setData 的产物担不了：dev 下走后台链）
   for (const plugin of pressConfig.plugins) {
     for (const [name, value] of Object.entries(plugin.staticData ?? {})) {
-      await writePluginData(name, value);
+      await writePluginData(name, value, plugin.name);
     }
   }
   const pluginCtx: PluginCtx = {
     store,
     config,
-    async render(entry) {
-      if (entry.contentType !== "text/markdown" || entry.body === undefined) {
-        throw new Error(
-          `[markopress] no renderer for contentType ${String(entry.contentType)} ("${entry.id}")`,
-        );
-      }
-      return renderer.render({ digest: entry.digest ?? entry.id, body: entry.body });
-    },
+    // 纯数据 entry（无 body）= 没有渲染对象 ⇒ 空 segments/headings（与页面模块同语义）；
+    // 有 body 但无渲染器仍 fail fast——判定只住 entry-render.ts 一处
+    render: (entry) => renderEntry(entry, renderer),
     // urlOf = 三件内置（rss/sitemap/search）URL 的单一出口：route.prefix 在此拼前
     // （远端 loader 同样受益——prefix 是 config 层路由关切，与 loader 是谁无关）；
     // route: false 的集合返回 null——调用方跳过（无 URL 的聚合条目没有意义）
@@ -328,10 +325,13 @@ async function setup(): Promise<SyncedContent> {
       if (route === false) return null;
       return routeFor(routeIdFor(route?.prefix, id));
     },
-    setData: (name, value) => writePluginData(name, value).then(() => {}),
+    // 兜底 ctx（无插件归属）：插件钩子走 pluginCtxFor 注入 owner；pageData/transformBody
+    // 的 ctx 在 content-modules.ts 侧同样按插件包裹。直接调到这里的 setData = 归属未知。
+    setData: (name, value) => writePluginData(name, value, "unknown").then(() => {}),
     i18n,
   };
-  // 全量 contentSynced：后台链（同插件串行，失败逐插件日志降级——不阻塞 setup）。
+  // 全量 contentSynced：后台链（同插件串行；dev 失败逐插件日志降级——不阻塞 setup，
+  // build 失败 reject——由 await pluginsReady 的调用方上抛，见 plugins.ts runContentSynced）。
   // build 调用方 await pluginsReady（rspack-shared prepare / vite build 的 config 钩子）。
   const pluginsReady = enqueueContentSynced(pressConfig.plugins, pluginCtx, undefined);
 

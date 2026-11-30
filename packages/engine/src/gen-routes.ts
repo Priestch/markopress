@@ -13,7 +13,8 @@
 //   .markopress/urls.json                 SSG 显式 URL 清单（未来带参数路由用）
 //
 // 主题槽位契约（docs/research/themes.md §9）：生成器只写死 <mp-layout>/<mp-page> tag 名，
-// 实现由主题包提供（marko.json tags-dir 经 root 包依赖探测全局发现）——数据面与实现面解耦。
+// 实现由主题包提供（内置主题在 engine 包内直接可见；外部主题走显式 import 绑定，
+// 见 AGENTS-themes.md）——数据面与实现面解耦。
 // md 内容编辑 ⇒ 模板不变（write-if-changed 全跳过）⇒ routes 目录零文件事件；
 // slug 增/删 ⇒ 单个 +page.marko 事件 + site.json 重写（模块图失效，非 routes 目录文件事件）。
 // prev/next 走 site.json 的 flat 序（跨文件数据不能进 per-entry digest 缓存的虚拟模块，
@@ -37,8 +38,11 @@ import {
   handlerWrapperSource,
   type HeadEntry,
   type I18nSettings,
+  prunePluginData,
   routeFor,
   routeIdFor,
+  runRoutesGenerated,
+  type RouteInfo,
   type ThemeOptions,
 } from "./plugins.ts";
 import { buildSidebar, type Sidebar, type SidebarEntryInput, type SidebarNode } from "./sidebar.ts";
@@ -414,6 +418,14 @@ export async function generateRoutes(): Promise<GenerateResult> {
   }
   pages.sort((a, b) => a.route.localeCompare(b.route));
 
+  // 三来源路由表（routesGenerated 的载荷，逐来源累加）：集合投影在此、插件 handler
+  // 在下方路由循环、用户页在 mergeUserPages 之后。表内即定稿——gen 期撞车已 fail fast
+  const routeTable: Array<RouteInfo> = pages.map((p) => ({
+    path: p.route,
+    origin: "collection",
+    collection: p.collection,
+  }));
+
   // 用户页只在 i18n 下进配对表（pages/zh/x.marko ↔ pages/x.marko）；包装本身由 mergeUserPages 自管
   const userPages = i18n ? scanUserPages(PAGES_DIR) : [];
   for (const page of userPages) {
@@ -486,6 +498,7 @@ export async function generateRoutes(): Promise<GenerateResult> {
       const file = handlerRouteFileFor(route.path);
       expectedRoot.add(file);
       taken.set(route.path, `插件 handler（${file}）`);
+      routeTable.push({ path: route.path, origin: "plugin" });
       if (writeIfChanged(join(ROUTES_DIR, file), handlerWrapperSource(route))) {
         written.push(file);
       }
@@ -497,10 +510,19 @@ export async function generateRoutes(): Promise<GenerateResult> {
   // 撤走时由根级差集清理接管；与集合 404 的共存冲突经 taken（"/404"）fail fast。
   const merged = mergeUserPages(PAGES_DIR, ROUTES_DIR, taken);
   if (merged.hasNotFoundPage) expectedRoot.add("+404.marko");
+  for (const page of merged.pages) routeTable.push({ path: page.route, origin: "user" });
   written.push(...merged.written, ...merged.removed);
 
   // 差集清理（按来源）：根级期望 = 两个组目录 + 根特例文件（+404 / 插件 handler）
   written.push(...pruneGeneratedTree(ROUTES_DIR, expectedRoot, expectedContent));
+
+  // 路由表定稿通知（plugin-design §2 routesGenerated）：收集型插件（sitemap）消费
+  // 三来源的最终路由表——不再各自从 store 推导（下游反馈 E1：推导与 gen 漂移）
+  await runRoutesGenerated(plugins, pluginCtx, routeTable);
+
+  // 插件数据差集清理（G1）：owner 不在存活插件列表（含无标记的升级前老文件）→ 删。
+  // 放在本轮写入之后——build 已 await pluginsReady，dev 下即使短暂窗口也由下轮自愈。
+  for (const file of prunePluginData(plugins)) written.push(`../plugin-data/${file}`);
 
   return { routes: pages.map((p) => p.route), written };
 }

@@ -11,6 +11,8 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync
 import { dirname, join } from "node:path";
 import { getGenerateDigest, type DataEntry } from "./content/index.ts";
 import type { MarkdownRenderer } from "./markdown/index.ts";
+import { assertRenderableBody } from "./entry-render.ts";
+import { pluginCtxFor } from "./plugins.ts";
 import { ensureSynced, ROOT } from "./content.ts";
 import { extractImageTags, resolveImageSegments } from "./images.ts";
 import { entryAssetDigest, resolveEntryDir } from "./images-owners.ts";
@@ -133,11 +135,7 @@ export async function renderContentModule(
   entry: DataEntry,
   renderer: MarkdownRenderer,
 ): Promise<RenderedModule> {
-  if (entry.body !== undefined && entry.contentType !== "text/markdown") {
-    throw new Error(
-      `[markopress] no renderer for contentType ${String(entry.contentType)} ("${entry.id}")`,
-    );
-  }
+  assertRenderableBody(entry); // 有 body 无渲染器 fail fast；纯数据 entry 走下方空数组分支
   if (entry.body === undefined) {
     // 纯数据 entry（契约：body 可选——REST 元数据集合如分类表）。无渲染对象：
     // segments/headings 为空，data 照常（pageData 插件链仍跑，需要 body 的插件自行判空）。
@@ -147,7 +145,7 @@ export async function renderContentModule(
     if (dataPlugins.length) {
       const bucket: Record<string, unknown> = {};
       for (const plugin of dataPlugins) {
-        Object.assign(bucket, await plugin.pageData!(entry, pluginCtx));
+        Object.assign(bucket, await plugin.pageData!(entry, pluginCtxFor(pluginCtx, plugin)));
       }
       data = { ...entry.data, ...bucket };
     }
@@ -178,7 +176,7 @@ export async function renderContentModule(
       body = cached;
     } else {
       for (const plugin of transformers) {
-        body = await plugin.transformBody!(body, entry, pluginCtx);
+        body = await plugin.transformBody!(body, entry, pluginCtxFor(pluginCtx, plugin));
       }
       transformCache.set(effectiveDigest, body);
     }
@@ -218,7 +216,7 @@ export async function renderContentModule(
     if (!bucket) {
       bucket = {};
       for (const plugin of dataPlugins) {
-        Object.assign(bucket, await plugin.pageData!(entry, pluginCtx));
+        Object.assign(bucket, await plugin.pageData!(entry, pluginCtxFor(pluginCtx, plugin)));
       }
       pageDataCache.set(effectiveDigest, bucket);
     }

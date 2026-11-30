@@ -55,7 +55,9 @@ export default defineMarkoPressConfig({
       description: "markopress 文档站（dogfood）",
     }),
     // 本地全文搜索（MiniSearch）：dev/build 都可搜（store 常驻服务端）。
+    // 不传 collections = 索引全部集合：dogfood 走默认路径（显式 collections 曾把「带路由的
+    // data-only 集合让索引整轮失败」挡在 dogfood 之外，下游反馈 C1）。大集合站点才需要排除。
     // 换搜索方案 = 换实现 <mp-search> 槽位的另一个插件包（plugin-design.md §5.3）。
-    search({ collections: ["docs"] }),
+    search(),
   ],
 });

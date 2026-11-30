@@ -94,6 +94,8 @@ export function rss(options: RssOptions): PluginHooks {
           const path = ctx.urlOf(collection, entry.id);
           // route:false 的集合无 per-entry URL——订阅项点了没地方去，跳过
           if (path === null) continue;
+          // 404 是站点 chrome 页不是内容——不进 feed（与 sitemap/侧边栏同哲学）
+          if (path === "/404") continue;
           const date = toIso(entry.data[dateField]);
           items.push({
             title: typeof entry.data.title === "string" ? entry.data.title : entry.slug || entry.id,

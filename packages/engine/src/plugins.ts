@@ -7,7 +7,7 @@
 // 装配点唯一：content.ts setup()（加载 markopress.config.ts → 实例化 → 注册面合并 →
 // 全量 contentSynced）。本文件不 import content.ts（避免环），store/config/render 由
 // setup() 经参数注入。
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import type {
   ContentConfig,
@@ -48,6 +48,15 @@ export interface HandlerRoute {
   verbs: Array<"GET" | "POST" | "PUT" | "DELETE" | "PATCH" | "HEAD" | "OPTIONS">;
 }
 
+/** routesGenerated 收到的路由表条目（三来源；URL 撞车在通知前已 fail fast） */
+export interface RouteInfo {
+  /** 页面 URL（"/guide/install"）；参数路由是模式串（"/blog/$slug"）——消费方按需跳过 */
+  path: string;
+  origin: "collection" | "user" | "plugin";
+  /** origin = collection 时的集合名 */
+  collection?: string;
+}
+
 /** 单文件增量的事件集（undefined = 全量；与 writeContentModules 的 scope 同形） */
 export interface ContentChange {
   changed: Array<{ collection: string; id: string }>;
@@ -58,7 +67,11 @@ export interface PluginCtx {
   /** 只读消费（values / get）；写路径归 loader 管线，插件不写 store */
   store: MutableStore;
   config: ContentConfig;
-  /** 共享渲染实例（与页面渲染共用 digest 缓存——不得各建管线） */
+  /**
+   * 共享渲染实例（与页面渲染共用 digest 缓存——不得各建管线）。纯数据 entry（无 body）
+   * 返回空 segments/headings（与页面模块同语义，src/entry-render.ts）；有 body 但没有
+   * 渲染器的 contentType 才抛错
+   */
   render(entry: DataEntry): Promise<RenderedMarkdown>;
   /** entry id → URL，与 gen-routes 的路由派生同源（不得各自实现，会漂移）。
    *  route: false 的集合返回 null——调用方（内置三件等）跳过 null（无 URL 的
@@ -101,6 +114,15 @@ export interface MarkoPressPlugin {
 
   // —— 产出面（生成期一次；产物 = 路由声明）——
   routes?(ctx: PluginCtx): Array<HandlerRoute>;
+
+  /**
+   * 生成期通知（generateRoutes 末尾，路由表定稿后）：三来源（集合投影 + 用户页 + 插件
+   * handler）的完整路由表。收集型消费（如 sitemap 的 URL 集）读这里，不要自行从 store
+   * 推导——并行推导会漂（下游反馈 E1：自定义页来源加进 gen-routes 时插件视野没有）。
+   * store 内容变化不触发本钩子（那是 contentSynced 的职责）；dev 下 generateRoutes
+   * 重跑的每一批都会触发（无变化的轮次由 write-if-changed 吸收）。
+   */
+  routesGenerated?(ctx: PluginCtx, routes: Array<RouteInfo>): Promise<void>;
 
   // —— 页面级（内容模块渲染时；按 entry digest 缓存）——
   /** 纯函数（body, entry) → body：改「文」。要时间戳等外部数据走 pageData */
@@ -425,15 +447,65 @@ export function takeWrittenPluginData(): Set<string> {
   return taken;
 }
 
-/** write-if-changed 落盘数据模块（default export JSON）。返回是否实际写入。 */
-export async function writePluginData(name: string, value: unknown): Promise<boolean> {
-  const source = `export default ${JSON.stringify(value, null, 2)}\n`;
+/** 数据模块名/owner 名的安全字符集（同时用于文件名与 owner 标记校验）。禁止 `..` 单独成段。 */
+const DATA_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+function assertDataName(label: string, name: string): void {
+  if (!DATA_NAME_RE.test(name) || name.includes("..")) {
+    throw new Error(`[markopress] invalid plugin data ${label}: "${name}"`);
+  }
+}
+
+/** owner 标记——写入与解析共用同一格式（首行注释，第二行起保持原 JSON 载荷）。 */
+const OWNER_PREFIX = "// markopress-plugin-data owner:";
+function ownerOf(source: string): string | undefined {
+  const first = source.slice(0, source.indexOf("\n"));
+  if (!first.startsWith(OWNER_PREFIX)) return undefined;
+  const name = first.slice(OWNER_PREFIX.length).trim();
+  return DATA_NAME_RE.test(name) && !name.includes("..") ? name : undefined;
+}
+
+/** write-if-changed 落盘数据模块（首行 owner 标记 + default export JSON）。返回是否实际写入。 */
+export async function writePluginData(name: string, value: unknown, owner: string): Promise<boolean> {
+  assertDataName("module name", name);
+  assertDataName("owner", owner);
+  const source = `${OWNER_PREFIX}${owner}\nexport default ${JSON.stringify(value, null, 2)}\n`;
   const file = join(PLUGIN_DATA_DIR, `${name}.js`);
   mkdirSync(PLUGIN_DATA_DIR, { recursive: true });
   if (existsSync(file) && readFileSync(file, "utf-8") === source) return false;
   writeFileSync(file, source);
   writtenPluginData.add(name);
   return true;
+}
+
+/**
+ * 删除不再归属当前插件的数据模块（下游反馈 G1）：无 owner 标记 / owner 不在存活
+ * 插件列表 = 无主 → 删。升级前的老文件没有标记，按下游要求同样删除（产物可再生）。
+ * 调用点 = generateRoutes 末尾（本轮写入之后），build/全量重建/dev 的每次 gen 都覆盖。
+ */
+export function prunePluginData(plugins: Array<MarkoPressPlugin>): Array<string> {
+  if (!existsSync(PLUGIN_DATA_DIR)) return [];
+  const live = new Set(plugins.map((p) => p.name));
+  const removed: Array<string> = [];
+  for (const entry of readdirSync(PLUGIN_DATA_DIR)) {
+    if (!entry.endsWith(".js")) continue;
+    const file = join(PLUGIN_DATA_DIR, entry);
+    const owner = ownerOf(readFileSync(file, "utf-8"));
+    if (owner && live.has(owner)) continue;
+    rmSync(file);
+    removed.push(entry);
+  }
+  return removed;
+}
+
+/**
+ * 插件专属 ctx 视图：setData 在闭包里捕获 owner，不依赖「当前插件」共享状态——
+ * contentSynced/routesGenerated 串行跑、pageData/transformBody 并发渲染也不会串味。
+ */
+export function pluginCtxFor(ctx: PluginCtx, plugin: MarkoPressPlugin): PluginCtx {
+  return {
+    ...ctx,
+    setData: (name: string, value: unknown) => writePluginData(name, value, plugin.name).then(() => {}),
+  };
 }
 
 // ── 槽位声明校验（UI 槽位契约，docs/plugin-design.md §5.3）──────────────────
@@ -533,9 +605,26 @@ export function validatePluginSlots(plugins: Array<MarkoPressPlugin>): void {
 // ── contentSynced 编排（全局单链：同插件串行、跨插件按声明序）──────────────
 
 /**
- * 串行执行插件的 contentSynced。失败语义：逐插件降级——每个失败都带插件名日志后继续
- * （build 下数据缺失会让下游 handler 模块解析失败硬停，插件名已在日志里）。
+ * 插件钩子的失败分流（contentSynced / routesGenerated 共用；plugin-design §4，下游反馈 D1）：
+ *   build = 硬失败——返回待抛错误（报错带插件名、原始错误挂 cause）。此前逐插件吞错只打
+ *   日志，坏插件的数据照样缺席/沿用旧文件，build 还 exit 0；
+ *   dev   = 日志降级——带插件名打日志并返回 undefined，调用方继续跑下一个插件。
+ * build / dev 由 MARKOPRESS_PHASE 区分（与图片管线同一个开关）。dev 启动首轮在
+ * rspack-dev 置 phase 之前执行（prepare 内）——env 未设时按 dev 语义处理，恰是想要的。
  */
+function pluginHookFailure(plugin: MarkoPressPlugin, hook: string, error: unknown): Error | undefined {
+  const message = error instanceof Error ? error.message : String(error);
+  if (process.env.MARKOPRESS_PHASE === "build") {
+    return new Error(
+      `[markopress] plugin "${plugin.name}" ${hook} failed — build aborted: ${message}`,
+      { cause: error },
+    );
+  }
+  console.error(`[markopress] plugin "${plugin.name}" ${hook} failed: ${message}`);
+  return undefined;
+}
+
+/** 串行执行插件的 contentSynced（读路径：store 就绪后；同插件串行、跨插件按声明序）。 */
 export async function runContentSynced(
   plugins: Array<MarkoPressPlugin>,
   ctx: PluginCtx,
@@ -544,10 +633,30 @@ export async function runContentSynced(
   for (const plugin of plugins) {
     if (!plugin.contentSynced) continue;
     try {
-      await plugin.contentSynced(ctx, changed);
+      await plugin.contentSynced(pluginCtxFor(ctx, plugin), changed);
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      console.error(`[markopress] plugin "${plugin.name}" contentSynced failed: ${message}`);
+      const hard = pluginHookFailure(plugin, "contentSynced", error);
+      if (hard) throw hard;
+    }
+  }
+}
+
+/**
+ * 串行执行插件的 routesGenerated（生成期：generateRoutes 末尾、路由表定稿后）。
+ * 失败语义与 contentSynced 同款（pluginHookFailure）：build 硬失败、dev 日志降级。
+ */
+export async function runRoutesGenerated(
+  plugins: Array<MarkoPressPlugin>,
+  ctx: PluginCtx,
+  routes: Array<RouteInfo>,
+): Promise<void> {
+  for (const plugin of plugins) {
+    if (!plugin.routesGenerated) continue;
+    try {
+      await plugin.routesGenerated(pluginCtxFor(ctx, plugin), routes);
+    } catch (error) {
+      const hard = pluginHookFailure(plugin, "routesGenerated", error);
+      if (hard) throw hard;
     }
   }
 }
@@ -555,14 +664,17 @@ export async function runContentSynced(
 /** 进程级单飞链：保证同插件的 contentSynced 绝不并发（全量/增量共用一条队列）。 */
 let syncChain: Promise<void> = Promise.resolve();
 
-/** 入队一次 contentSynced。返回的 promise 在本轮跑完时 resolve（错误已在内部日志）。 */
+/**
+ * 入队一次 contentSynced。返回的 promise 在本轮跑完时 resolve；build 语义下失败
+ * reject（await pluginsReady 的调用方上抛，rspack-shared prepare / vite config 钩子）。
+ * 链自身吞错以存活：上一轮拒绝不断链，下一轮照常入队执行。
+ */
 export function enqueueContentSynced(
   plugins: Array<MarkoPressPlugin>,
   ctx: PluginCtx,
   changed: ContentChange | undefined,
 ): Promise<void> {
   const run = syncChain.then(() => runContentSynced(plugins, ctx, changed));
-  // 链自身吞错（runContentSynced 已逐插件日志，不会抛；防御性兜底）
   syncChain = run.catch(() => {});
   return run;
 }

@@ -3,7 +3,6 @@
 // + 内置三件对 route:false 集合（urlOf=null）的跳过。
 import { describe, expect, it, vi } from "vitest";
 import { renderCollectionModule } from "../src/content-modules.ts";
-import { sitemap } from "../src/builtins/sitemap.ts";
 import { rss } from "../src/builtins/rss.ts";
 import { search } from "../src/builtins/search.ts";
 import type { DataEntry } from "../src/content/index.ts";
@@ -58,13 +57,10 @@ function makeCtx() {
   return { ctx, written, render };
 }
 
-describe("route:false 集合在内置三件的跳过（urlOf=null）", () => {
-  it("sitemap：null 条目不进 URL 集", async () => {
-    const { ctx, written } = makeCtx();
-    await sitemap({ site: "https://x.test" }).contentSynced!(ctx as never);
-    expect((written.sitemap as { urls: string[] }).urls).toEqual(["/a", "/b"]);
-  });
-
+// sitemap 不在此列：E1 修复后它是收集型消费（routesGenerated 收定稿路由表，不再看
+// urlOf），route:false 的保证上移到 gen-routes 投影——「route: false 的集合不产路由」
+// （route-prefix.test.ts）。表里没有的条目 sitemap 自然收不到（过滤面见 sitemap.test.ts）。
+describe("route:false 集合在 rss/search 的跳过（urlOf=null）", () => {
   it("rss：null 条目不进 feed", async () => {
     const { ctx, written } = makeCtx();
     await rss({ site: "https://x.test" }).contentSynced!(ctx as never);

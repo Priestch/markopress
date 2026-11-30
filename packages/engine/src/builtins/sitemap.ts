@@ -6,7 +6,10 @@
 // 产出：路由 /sitemap.xml（handler 在 ./handler.ts）+ 数据模块 virtual:mp/plugin/sitemap
 // + 伴生 /robots.txt（handler 在 ./robots-handler.ts，唯一动态字节 = Sitemap 指针行，
 // 见 docs/robots-generation-design.md）。
-// 增量性：URL 集只在 slug 增删时变；普通编辑下 urls 不变 → write-if-changed 吸收。
+// URL 集是**定稿路由表的过滤投影**（routesGenerated 通知，生成期跑）：收集型消费，
+// 不自行从 store 推导——并行推导会漂（下游反馈 E1：自定义页来源加进 gen-routes 时
+// 插件视野没有）。dev 下 generateRoutes 每批重跑 ⇒ 本钩子每批触发，URL 集通常不变，
+// write-if-changed 吸收。
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { ROOT } from "../paths.ts";
@@ -16,18 +19,20 @@ export interface SitemapOptions {
   site: string;
 }
 
+/** 与 markopress 的 RouteInfo 结构兼容的最小面（只用到 path/origin） */
+interface SitemapRoute {
+  path: string;
+  origin: "collection" | "user" | "plugin";
+}
+
 /** 与 markopress 的 MarkoPressPlugin 结构兼容的最小面（本插件只用到这几块） */
 interface PluginHooks {
   name: string;
-  contentSynced?(ctx: SitemapCtx, changed?: unknown): Promise<void>;
+  routesGenerated?(ctx: SitemapCtx, routes: Array<SitemapRoute>): Promise<void>;
   routes?(ctx: SitemapCtx): Array<{ path: string; handlerModule: string; verbs: Array<"GET"> }>;
 }
 
 interface SitemapCtx {
-  config: { collections: Record<string, unknown> };
-  store: { values(name: string): Array<{ id: string }> };
-  /** route:false 的集合返回 null——跳过（无 per-entry URL 的条目不进 sitemap） */
-  urlOf(collection: string, id: string): string | null;
   setData(name: string, value: unknown): Promise<void>;
 }
 
@@ -48,13 +53,14 @@ export function sitemap(options: SitemapOptions): PluginHooks {
       return routes;
     },
 
-    async contentSynced(ctx) {
-      const urls = Object.keys(ctx.config.collections).flatMap((collection) =>
-        ctx.store
-          .values(collection)
-          .map((entry) => ctx.urlOf(collection, entry.id))
-          .filter((url): url is string => url !== null),
-      );
+    async routesGenerated(ctx, routes) {
+      const urls = routes
+        // handler 路由（/rss.xml 等）是端点不是页面
+        .filter((route) => route.origin !== "plugin")
+        .map((route) => route.path)
+        // 参数模式串枚举不了具体 URL（那是 config.ssg.urls 的职责）；404 是站点
+        // chrome 页（与侧边栏/prev-next 的既有排除同哲学）
+        .filter((path) => !path.includes("$") && path !== "/404");
       urls.sort();
       await ctx.setData("sitemap", { site: options.site, urls });
     },

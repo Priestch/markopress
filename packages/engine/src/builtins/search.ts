@@ -229,17 +229,22 @@ export function search(options: SearchOptions = {}) {
 
       if (!changed || !index) {
         // 全量轮：dev 启动 / config 变更后的重建（渲染缓存与页面共享，边际成本 = 分词+建索引）
-        index = new MiniSearch<SearchDoc>(SEARCH_OPTIONS);
-        sectionsOf = new Map();
+        // 先在局部变量里建完、成功后再提交：中途抛错不留半成品。否则 index 已非空
+        // （空实例），下一轮增量会在它上面只加被改的页，把残缺索引当完整产物写出去；
+        // 不提交则下一轮 !index 仍成立，自动重走全量
+        const nextIndex = new MiniSearch<SearchDoc>(SEARCH_OPTIONS);
+        const nextSections = new Map<string, string[]>();
         const docs: SearchDoc[] = [];
         for (const collection of names) {
           for (const entry of ctx.store.values(collection)) {
             const page = await docsOf(collection, entry);
-            sectionsOf.set(`${collection}/${entry.id}`, page.map((doc) => doc.id));
+            nextSections.set(`${collection}/${entry.id}`, page.map((doc) => doc.id));
             docs.push(...page);
           }
         }
-        index.addAll(docs);
+        nextIndex.addAll(docs);
+        index = nextIndex;
+        sectionsOf = nextSections;
       } else {
         // 增量轮：O(变更)——slug 改名天然覆盖（旧 id 进 removed、新 id 进 changed）
         for (const { collection, id } of [...changed.changed, ...changed.removed]) {

@@ -16,7 +16,7 @@ markopress 已有的扩展点各有归属，本设计只补「app 级编排钩�
 | 内容源（glob / wp / …） | loader 契约（packages/content） | 正交；插件可以携带 loader，但 loader 不是插件 |
 | 内容格式（md / mdx / …） | EntryType 契约 | **注册面进插件**（entryTypes 数组，契约现成） |
 | md 加工（shiki / katex / …） | unified 直通（R1 的 markdown 配置） | 声明性合并面进插件（markdown partial） |
-| 主题（布局 + 组件） | D5 taglib（npm 包自动发现） | 正交；插件可随附组件，发现走编译器现成机制 |
+| 主题（布局 + 组件） | D5 taglib（就近 package 依赖探测，外部主题须自行声明） | 正交；插件可随附组件，发现走编译器现成机制 |
 | 部署目标 | marko-run adapter（D1） | 不碰 |
 | 渲染器（contentType → HTML） | 未来注册表 | **v0 不开**（YAGNI：今天只有 md 渲染器） |
 
@@ -62,6 +62,9 @@ export interface MarkoPressPlugin {
   // —— 产出面（生成期一次；产物 = 路由声明）——
   routes?(ctx: PluginCtx): Array<HandlerRoute>;
 
+  // —— 产出面（生成期，路由表定稿后；产物 = 数据模块）——
+  routesGenerated?(ctx: PluginCtx, routes: Array<RouteInfo>): Promise<void>;
+
   // —— 页面级（内容模块渲染时；按 entry digest 缓存）——
   transformBody?(body: string, entry: DataEntry, ctx: PluginCtx): Promise<string>;
   pageData?(entry: DataEntry, ctx: PluginCtx): Promise<Record<string, unknown>>;
@@ -70,7 +73,8 @@ export interface MarkoPressPlugin {
 export interface PluginCtx {
   store: MutableStore;                                  // 只读消费（values / get）
   config: ContentConfig;
-  render(entry: DataEntry): Promise<RenderedMarkdown>;  // 共享渲染实例 ⇒ digest 缓存复用
+  render(entry: DataEntry): Promise<RenderedMarkdown>;  // 共享渲染实例 ⇒ digest 缓存复用；
+                                                        // 纯数据 entry（无 body）⇒ 空 segments/headings（src/entry-render.ts）
   urlOf(collection: string, id: string): string | null; // 从 gen-routes 的 routeFor 抽出共用；route:false 的集合 = null
   setData(name: string, value: unknown): Promise<void>; // → plugin-data + virtual:mp/plugin/<name>
   i18n?: I18nSettings;                                  // 多语言站点的设置（未声明 i18n = undefined）
@@ -95,6 +99,13 @@ export interface HandlerRoute {
   // 打包器的动词自动发现（spike 时两路机制曾分歧：Vite=AST、markopack=源码
   // 正则；markopack 后续 f99ddb6 已统一为 AST，§8 #2——分歧消除，设计不变）
 }
+
+/** routesGenerated 收到的路由表条目（三来源；URL 撞车在通知前已 fail fast） */
+export interface RouteInfo {
+  path: string;                                    // 页面 URL；参数路由是模式串（"/blog/$slug"）
+  origin: "collection" | "user" | "plugin";
+  collection?: string;                             // origin = collection 时
+}
 ```
 
 各钩子的调用点与时机：
@@ -105,6 +116,7 @@ export interface HandlerRoute {
 | staticData | `content.ts setup()`（validateNamespace 之后） | sync 后、任何编译之前 | write-if-changed；只在 config 变更时可能重写 |
 | contentSynced | setup() 全量；applyContentChange 增量 | sync 完成后 | 插件自管（变更集驱动）；同插件串行排队 |
 | routes | `gen-routes.ts generateRoutes()` | 生成期一次 | write-if-changed；进 expected 集参与差集清理 |
+| routesGenerated | `gen-routes.ts generateRoutes()` 末尾 | 路由表定稿后（build 一次；dev 每个触发 generateRoutes 的批次） | 插件自管；失败语义同 contentSynced（build 硬失败 / dev 降级） |
 | transformBody / pageData | `content-modules.ts renderContentModule()` | 模块渲染时 | 按 entry digest × 插件链缓存 |
 
 ## 3. 插件产出物（两种，都走模块图）
@@ -121,8 +133,12 @@ export interface HandlerRoute {
    - Vite 路需要 markopress 插件的 `resolveId` 垫片（rolldown 对 `%2E` 路径的相对导入解析失败 →
      映射绝对路径；已在 `markopress-plugin.ts` 落地并验证，属双路纪律允许的打包器特定代码）。
    - 死锁审计：路由文件只在生成期出现 / 消失（内容编辑零事件），动词是静态导出。
-2. **数据模块**：`setData(name, value)` 落 `.markopress/plugin-data/<name>.js`（default export JSON，
-   write-if-changed）。消费端统一写 `import x from "virtual:mp/plugin/<name>"`：
+2. **数据模块**：`setData(name, value)` 落 `.markopress/plugin-data/<name>.js`（首行注释
+   `// markopress-plugin-data owner:<插件名>` + default export JSON，write-if-changed）。
+   owner 由引擎按调用钩子归属自动写入，插件代码零改动；名字与 owner 均限制为
+   `[\w.-]+`（不含 `..`）。`generateRoutes` 末尾按 owner 差集清理：owner 不在存活插件
+   列表、或无标记（升级前老文件）的数据模块一律删除——删插件后不残留过期产物。
+   消费端统一写 `import x from "virtual:mp/plugin/<name>"`：
    - Vite：markopress-plugin.ts 的虚拟模块解析多认一个前缀；
    - Rspack：NormalModuleReplacementPlugin 的 `^virtual:mp/` 重写加一条映射（content→vcontent、
      plugin→plugin-data），落盘文件在编译图内 ⇒ 原生 watcher 失效（spike 已验证此失效路径）。
@@ -145,6 +161,7 @@ ensureSynced:
   contentSynced(ctx) 全量 —— build：await（产物必须齐）；dev：后台（不阻塞 ready，完成后失效产物模块）
   typegen
 generateRoutes(): pages ∪ plugins.routes() → 写 +page.marko / +handler.mjs / 差集清理
+  → routesGenerated(ctx, routes) 通知（路由表定稿；收集型插件——sitemap——据此产 URL 集）
 writeContentModules()（Rspack 落盘；Vite 走 load 惰性）
 ```
 
@@ -161,7 +178,10 @@ dev 单文件编辑（新增共享函数 `applyContentChange(event)`，两路 wa
 config 变更（content.config.ts / markopress.config.ts 任一）：resetSynced → 全部重来
 （配置指纹不同 ⇒ store clearAll，既有机制不变）。
 
-失败语义：build 中插件抛错 = 硬失败（报错带插件名）；dev = 日志降级、该插件本轮跳过。
+失败语义：build 中插件抛错 = 硬失败（报错带插件名，原始错误挂 cause；实现 = runContentSynced
+按 MARKOPRESS_PHASE 分流——与图片管线同一个开关，首个失败即停）；dev = 日志降级、该插件
+本轮跳过（串行链存活，下一轮不受上一轮拒绝影响）。dev 启动的全量轮在置 phase 之前执行，
+env 未设时按 dev 语义处理。
 
 ## 5. 三个试金石走查
 
@@ -172,23 +192,28 @@ export function sitemap(opts: { site: string }): MarkoPressPlugin {
   return {
     name: "sitemap",
     routes: () => [{ path: "/sitemap.xml", handlerModule: "markopress-plugin-sitemap/handler" }],
-    async contentSynced(ctx) {
-      const urls = Object.keys(ctx.config.collections).flatMap((c) =>
-        ctx.store.values(c).map((e) => ctx.urlOf(c, e.id)));
-      await ctx.setData("sitemap", { site: opts.site, urls }); // 无 lastmod ⇒ 普通编辑不触发重写
+    async routesGenerated(ctx, routes) {
+      const urls = routes
+        .filter((r) => r.origin !== "plugin") // handler 路由是端点不是页面
+        .map((r) => r.path)
+        .filter((p) => !p.includes("$") && p !== "/404"); // 参数模式串枚举不了；404 是 chrome 页
+      urls.sort();
+      await ctx.setData("sitemap", { site: opts.site, urls });
     },
   };
 }
 ```
 
-- 用到的面：routes / config / store / urlOf / setData。handler（包内）import
+- 用到的面：routes / routesGenerated / setData。handler（包内）import
   `virtual:mp/plugin/sitemap` 拼 XML。
 - 伴生产出 `/robots.txt`：routes() 追加一条（handler `markopress/robots-handler`，
   复用同一数据模块拼 Sitemap 指针行）；`public/robots.txt` 存在 ⇒ 该条不注册
   （覆盖语义，见 docs/robots-generation-design.md）。
-- 增量性：URL 集只在 slug 增删时变；普通编辑下 urls 不变 → write-if-changed 吸收，O(事件) 成立。
+- 增量性：dev 下 generateRoutes 每批重跑 ⇒ 本钩子每批触发；URL 集只在 slug 增删 /
+  用户页增删时变，普通编辑下 urls 不变 → write-if-changed 吸收，O(事件) 成立。
 - API 诚实性检查：若实现中发现它还需要更多东西，是钩子面设计错了。
-- 走查结论：**✅ 跑通，零修改**。
+- 走查结论：**✅ 跑通**。初版走 contentSynced 自行从 store 推导 URL 集，自定义页
+  来源加入 gen-routes 后漂移（下游反馈 E1）——改收集定稿路由表，推导路径删除。
 
 ### 5.2 rss
 
@@ -301,11 +326,12 @@ renderer 以有效 digest 为键——原始 digest 与变换后的缓存互不�
 | 3 | search / rss 的 render 不得双份渲染 | ctx.render = 共享渲染实例（digest 缓存复用） |
 | 4 | 增量不可能没有变更集 | contentSynced 第二参数 ContentChange（undefined = 全量） |
 | 5 | transform 后缓存不得毒化 | 有效 digest = digest(entry.digest + 变换链标识) |
-| 6 | watcher 抖动 | setData / plugin-data 一律 write-if-changed |
+| 6 | watcher 抖动 | setData / plugin-data 一律 write-if-changed；owner 差集清理随 generateRoutes 跑，删插件后不再残留 |
 | 7 | sitemap URL 与实际路由不得漂移 | urlOf 从 gen-routes 的 routeFor 抽出共用 |
 | 8 | 含扩展名路由双路可用 | 路径段 `%2E` 编码点号；包装 = `import * as h` + 逐动词 `export const GET = h.GET`（§8 #1/#2） |
 | 9 | Vite 路插件路由可 build | markopress-plugin 的 resolveId 垫片常驻（§8 修复 2） |
 | 10 | 插件包组件可被消费 | 包声明为依赖 + marko.json `"tags-dir"`（§8 #4）——插件文档的安装说明义务 |
+| 11 | sitemap URL 集不得与路由表漂移 | 收集型消费走 routesGenerated（定稿路由表），不自行从 store 推导（E1 教训：并行推导会漂） |
 
 ---
 
