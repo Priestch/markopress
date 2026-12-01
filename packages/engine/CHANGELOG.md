@@ -1,5 +1,25 @@
 # markopress
 
+## 0.6.0
+
+### Minor Changes
+
+- 46843f0: Add `lang` to the site config: sets `<html lang>` on single-language sites (`lang: "en"`, `lang: "zh-CN"`, …). Before, single-language sites rendered `<html>` with no `lang` at all. The option is ignored when `i18n` is declared — there every page's `lang` is its locale code, as before. Sites that do not set `lang` produce byte-identical output.
+
+  Theme layout contract: on single-language sites the generated layouts (`_content/+layout.marko`, the 404 wrapper and `mpLayout` user pages, all from `layout-shape.ts`) now pass `lang` to the theme's `mp-layout` — the configured value when `lang` is set, `undefined` otherwise. Both built-in themes render it as `<html lang>`; an external theme that hardcodes the attribute keeps working and simply ignores the option.
+
+### Patch Changes
+
+- 522436c: Fix page descriptions going missing when the page body mentions `name="description"`. The post-build check for an existing `<meta name="description">` now looks only at `<head>`, so a code sample in the page content no longer suppresses the tag.
+- 7d77244: Stop listing the 404 page in the search index. The sitemap and RSS exclusions landed in 0.4.0 (consumer-side, alongside the `routesGenerated`-based sitemap); the search index still treated the `404` entry as a normal page — it now skips `url === "/404"` the same way the RSS plugin does.
+
+  Make `plugins` optional in `MarkoPressConfig`. The quick-start configs in the docs omit it, but the type required it, so a config copied from the docs failed `tsc` with TS2345 while running fine. Omitting `plugins` means no plugins.
+
+- 0945529: Two fixes for the search box:
+
+  - Run the search as soon as the index has loaded when a query was already typed. The search index is fetched on first open; text entered during that window was kept in the input but produced an empty panel until the next keystroke.
+  - Start from a clean state when the box is reopened. The query and its results survived closing, so reopening showed the previous hits under an empty input.
+
 ## 0.5.1
 
 ### Patch Changes
