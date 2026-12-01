@@ -110,10 +110,23 @@ static function highlight(text: string, terms?: string[]): string[] {
         return;
       }
       open = true;
+      // 重新打开从干净状态开始：<input> 是新元素（空），上次会话的 query/results 不能残留——
+      // 否则重开时输入框空着却列着上次的命中
+      query = "";
+      results = null;
+      active = 0;
       loading = !cache.engine;
       const engine = await loadEngine();
       loading = false;
-      if (engine) inputEl()?.focus();
+      if (!engine) return;
+      inputEl()?.focus();
+      // 索引加载期间已经敲进输入框的文字：onInput 当时拿不到引擎、只存了 query——
+      // 这里按它补算一次，否则要再敲一个键才出结果（首次打开必经的冷加载窗口）
+      const q = query.trim();
+      if (open && q) {
+        results = engine.search(q, { limit: LIMIT });
+        active = 0;
+      }
     }
   >
     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
