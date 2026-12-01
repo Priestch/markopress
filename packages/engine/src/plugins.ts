@@ -75,8 +75,9 @@ export interface PluginCtx {
   render(entry: DataEntry): Promise<RenderedMarkdown>;
   /** entry id → URL，与 gen-routes 的路由派生同源（不得各自实现，会漂移）。
    *  route: false 的集合返回 null——调用方（内置三件等）跳过 null（无 URL 的
-   *  订阅项/搜索结果/sitemap 条目没有意义）。404 根特例同样返回 null：它是站点
-   *  chrome 而不是一个可链接页面，与 gen-routes 把它排除出 sidebar/prev-next 同源。 */
+   *  订阅项/搜索结果/sitemap 条目没有意义）。404 不在此拦（entry 的 URL 是真实的）
+   *  ——rss/search/sitemap 按消费方语义各自排除，与 gen-routes 把它排除出
+   *  sidebar/prev-next 同源。 */
   urlOf(collection: string, id: string): string | null;
   /** 产出数据模块 → .markopress/plugin-data/<name>.js + virtual:mp/plugin/<name> */
   setData(name: string, value: unknown): Promise<void>;
