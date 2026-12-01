@@ -1,43 +1,97 @@
-// 用户自定义页 dogfood（docs/custom-pages-design.md）——组件页走非派生通道：
-// app 根 pages/ 下真身，gen 期薄包装并入 .markopress/routes/_pages/（显式 import
-// 本文件），不进 store、默认不进主题外壳（要外壳 = 显式 import 主题 Layout，opt-in）。
-// 计数器刻意留在这里：验证 Marko 水合穿过薄包装生效（.marko→.marko 闭包）。
-<let/count=0>
-<main class="mp-showcase">
-  <h1>自定义页面</h1>
-  <p>
-    这一页来自 app 根 <code>pages/showcase.marko</code>——是组件不是内容：
-    不经集合 loader、不进 store，路由由 gen 期薄包装并入。
-  </p>
-  <p><button onClick() { count++ }>点了 ${count} 次</button>（水合穿过薄包装的实证）</p>
-  <p>
-    页面侧 <code>&lt;mp-image&gt;</code>（引擎 taglib，构建期解析的静态图）：
-  </p>
-  <mp-image
-    src="https://docs.astro.build/open-graph/en/guides/images.webp"
-    alt="页面侧组件：远程授权图"
-    width=640
-  />
-  <p><a href="/">← 回首页（集合派生页，主题外壳）</a></p>
-</main>
+// 自定义页（pages/showcase.marko → /showcase；用户文档 content/guide/custom-pages.md）。
+// 页面默认「裸」——这里显式渲染 docs 主题的 mp-layout 套上外壳（顶栏/侧边栏/暗色/语言切换），
+// 站点数据来自生成物 .markopress/site.json；本页是默认语言，用顶层 tree 与 site.locales.en。
+// 正文演示两件事：.markopress/components/ 的组件在页面里同样可用（水合穿过薄包装），
+// 以及页面读集合数据（virtual:mp/collection/docs——只含 meta，client-safe）。
+import site from "../.markopress/site.json";
+import Layout from "markopress/themes/docs/tags/mp-layout.marko";
+import { switchTargets } from "../.markopress/i18n.js";
+import { entries } from "virtual:mp/collection/docs";
+
+// entry id → 本语言的页面 URL（index / 目录尾段 index 折叠）
+static function hrefOf(id) {
+  const parts = id.split("/");
+  if (parts.at(-1) === "index") parts.pop();
+  return "/" + parts.join("/");
+}
+
+// 只列指南页，按 frontmatter order 排（与侧边栏一致），同序按标题
+static const pages = entries
+  .filter((entry) => entry.id.startsWith("guide/"))
+  .sort((a, b) => (a.data.order ?? Infinity) - (b.data.order ?? Infinity) || a.data.title.localeCompare(b.data.title));
+
+<Layout site=site.site nav=site.nav head=site.head tree=site.tree style=site.style lang=site.locales.en.lang home="/" languages=switchTargets($global.url.pathname)>
+  <@search>
+    <mp-search/>
+  </@search>
+  <div class="mp-showcase">
+    <h1 class="mp-showcase-title">Showcase</h1>
+    <p class="mp-showcase-lead">
+      This page is <code>pages/showcase.marko</code> — a Marko file, not Markdown. It renders the docs theme's layout itself, so it gets the same top bar, sidebar and language switch as every other page.
+    </p>
+
+    <h2>A component with state</h2>
+    <p>
+      The button is the <code>counter</code> component from <code>.markopress/components/</code> — the same one the Components guide uses inside Markdown.
+    </p>
+    <counter start=0 label="clicks"/>
+
+    <h2>Reading the site's content</h2>
+    <p>
+      This list is generated from <code>virtual:mp/collection/docs</code>: one entry per page, with its frontmatter.
+    </p>
+    <ul class="mp-showcase-list">
+      <for|entry| of=pages>
+        <li>
+          <a href=hrefOf(entry.id)>${entry.data.title}</a>
+          <span>${entry.headings.length} headings</span>
+        </li>
+      </for>
+    </ul>
+  </div>
+</Layout>
 
 <style>
   .mp-showcase {
-    max-width: 720px;
-    margin: 48px auto;
-    padding: 0 16px;
-    font-family: system-ui, sans-serif;
-    line-height: 1.7;
+    max-width: var(--mp-content-w);
+    margin: 0 auto;
+    padding: 32px 20px 64px;
+    line-height: 1.65;
   }
-  .mp-showcase code {
-    background: #f4f4f5;
-    padding: 2px 6px;
-    border-radius: 4px;
-    font-size: 0.9em;
+  .mp-showcase-title {
+    font-size: 32px;
+    line-height: 1.25;
+    margin: 0 0 16px;
   }
-  .mp-showcase button {
-    font: inherit;
-    padding: 6px 14px;
-    cursor: pointer;
+  .mp-showcase-lead {
+    color: var(--mp-fg-muted);
+    font-size: 17px;
+    margin: 0 0 8px;
+  }
+  .mp-showcase h2 {
+    font-size: 22px;
+    margin: 40px 0 12px;
+    padding-bottom: 8px;
+    border-bottom: 1px solid var(--mp-border);
+  }
+  .mp-showcase a {
+    color: var(--mp-accent);
+  }
+  .mp-showcase-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+  .mp-showcase-list li {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 10px 0;
+    border-bottom: 1px solid var(--mp-border);
+  }
+  .mp-showcase-list span {
+    color: var(--mp-fg-muted);
+    font-size: 13px;
+    white-space: nowrap;
   }
 </style>

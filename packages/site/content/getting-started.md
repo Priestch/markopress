@@ -1,50 +1,143 @@
 ---
 title: Getting Started
-date: 2026-10-16
-description: 创建页面、代码高亮与容器语法、dev 期间的编辑行为。
+order: 1
+description: Create a markopress project, write your first pages, and run the dev server, a production build and the preview.
 ---
 
-## Create a page
+This page builds a working site from an empty directory. It takes about two minutes.
 
-Drop a `.md` file in `content/`. It becomes a route named after the file.
-Nested files nest: `content/guide/install.md` would serve at
-`/guide/install`.
+## Requirements
 
-:::tip
-Code blocks are highlighted with [shiki](https://shiki.style) — dual
-theme, languages loaded on demand. No configuration needed.
-:::
+- **Node.js 22.18 or newer.** The engine and your config run on Node's built-in TypeScript support, so there is nothing to compile first.
+- **pnpm**, npm or any other package manager. The commands below use pnpm.
 
-```js
-// highlighted by shiki (github-light / github-dark)
-console.log("hello from markdown");
+## 1. Create the project
+
+```sh
+mkdir my-site && cd my-site
+pnpm init
+pnpm add markopress zod
+mkdir -p content .markopress
 ```
 
+There is no scaffolding CLI. A markopress project is a `package.json`, one config file and your content.
+
+## 2. Set up package.json
+
+The config file is an ES module, so the project has to be ESM. Add `"type": "module"` and the three commands:
+
+```json
+{
+  "type": "module",
+  "scripts": {
+    "dev": "markopress dev",
+    "build": "markopress build",
+    "preview": "markopress preview"
+  }
+}
+```
+
+Inside a monorepo, put these in the package that holds the site.
+
+## 3. Add the site config
+
+Create `.markopress/config.ts`. It is the only file markopress reads for configuration:
+
 ```ts
-import { defineMarkoPressConfig } from "./scripts/plugins.ts";
+import { defineCollection, defineMarkoPressConfig, glob } from "markopress";
+import { z } from "zod";
 
 export default defineMarkoPressConfig({
-  markdown: {
-    shiki: { themes: { light: "github-light", dark: "github-dark" } },
+  collections: {
+    docs: defineCollection({
+      loader: glob({ pattern: "**/*.md", base: "./content" }),
+      schema: z.object({
+        title: z.string(),
+        description: z.string().optional(),
+      }),
+    }),
   },
 });
 ```
 
-```sh
-pnpm dev        # docs site (markopack/Rspack)
-pnpm dev:vite   # Vite comparison path
+- A **collection** is a set of entries that comes from one source. The `glob` loader here reads every `.md` file under `content/`.
+- The **schema** validates each entry's frontmatter. A page without a `title` fails the build, and the error names the file.
+
+Everything else — theme, images, plugins, languages — has a sensible default and can be added later. The full list is in [Configuration](/guide/configuration).
+
+## 4. Write pages
+
+Create `content/index.md`. It is the home page:
+
+```md
+---
+title: Hello markopress
+---
+
+Welcome to your new site.
 ```
 
-:::warn
-Containers are `:::name` blocks (remark-directive): `tip`, `info`,
-`warn`, `danger` ship with theme styles.
-:::
+Add more files as you like. The file path **is** the URL:
 
-## Editing while dev runs
+| File | URL |
+|---|---|
+| `content/index.md` | `/` |
+| `content/about.md` | `/about` |
+| `content/guide/index.md` | `/guide` |
+| `content/guide/install.md` | `/guide/install` |
+| `content/404.md` | the not-found page |
 
-Save the file and reload the browser — the content watcher syncs that
-one entry (O(1)) and only its virtual module is invalidated. Routes
-directory stays untouched.
+Folders become groups in the sidebar and `index.md` files become landing pages. The rules are in [Markdown](/guide/markdown).
 
-> Adding and *deleting* files in `content/` is the core thing this spike
-> exists to validate.
+## 5. Run the dev server
+
+```sh
+pnpm dev
+```
+
+Open http://localhost:3000 — set `PORT` to use a different port. You get the built-in `docs` theme: a top bar, a sidebar generated from your files, a table of contents and a dark-mode toggle.
+
+While the server runs:
+
+- Saving a Markdown file reloads the page with the new content. Only that one entry is processed again.
+- Adding or removing files adds or removes routes. No restart needed.
+- Editing `.markopress/config.ts` rebuilds the whole site.
+
+## 6. Build and preview
+
+```sh
+pnpm build
+pnpm preview
+```
+
+`markopress build` renders every page to static HTML and writes a self-contained directory to `dist/server/public/`: the pages, their assets, optimized images, and whatever plugins produce such as `sitemap.xml` and `rss.xml`. `markopress preview` serves that directory at http://localhost:3001.
+
+`dist/` and the generated parts of `.markopress/` are build output. Ignore them, but keep the files that are yours:
+
+```gitignore
+dist/
+.markopress/*
+!.markopress/config.ts
+!.markopress/components/
+```
+
+## Project structure
+
+```
+my-site/
+├─ content/               Markdown pages (one collection)
+├─ pages/                 optional: .marko pages for what isn't Markdown
+├─ public/                optional: static files served as-is
+├─ .markopress/
+│  ├─ config.ts           the site config (yours)
+│  ├─ components/         optional: Marko components usable in Markdown (yours)
+│  └─ …                   generated on dev/build: routes, content store, types
+└─ dist/server/public/    build output
+```
+
+## Next steps
+
+- [Configuration](/guide/configuration) — every option, with its default
+- [Markdown](/guide/markdown), [Components](/guide/components), [Images](/guide/images) — writing content
+- [Themes](/guide/themes) and [Custom pages](/guide/custom-pages) — how it looks
+- [Deploying](/guide/deploying) — where `dist/server/public/` goes

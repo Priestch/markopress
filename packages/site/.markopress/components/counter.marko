@@ -1,4 +1,4 @@
+// 演示组件（content/guide/components.md）：.markopress/components/<name>.marko → Markdown 里的块级 <name/>。
+// 属性随标签透传：start（未引号 = 表达式，数字）、label（引号 = 字符串）。
 <let/count=input.start ?? 0>
-<button onClick() { count++ }>
-  clicked ${count} times
-</button>
+<button onClick() { count++ }>${count} ${input.label ?? "clicks"}</button>
