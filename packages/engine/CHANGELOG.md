@@ -1,5 +1,25 @@
 # markopress
 
+## 0.5.0
+
+### Minor Changes
+
+- d48e3f6: Custom pages can now opt into a shell with a `export const mpLayout` declaration in the page file (downstream report F1 — previously custom pages were always bare and had to hand-copy engine internals to get the theme shell or plugin slots):
+
+  - `export const mpLayout = true` — wrap the page in the theme layout (nav/sidebar/head, same as content pages), including plugin slot wiring (e.g. the search box).
+  - `export const mpLayout = "./shell.marko"` — wrap it in your own layout instead (path relative to the page file; keep shells outside `pages/`, e.g. in `.markopress/components/`). Plugin slots are wired the same way — a custom shell that declares a `<@search>` attr tag gets the plugin UI.
+  - Absent or `false` — bare passthrough, the previous default, unchanged.
+
+  The value is read statically at generation time (never executes page code), so only the literals `true` / `false` / a quoted path are accepted; anything else (variables, template literals, `let`/`var`) fails the build with the file named. Editing the export in dev regenerates the wrapper automatically at the end of the watcher batch. Exports with an `mp` prefix are reserved for the engine.
+
+  The root `+404.marko` page previously missed plugin slot wiring entirely (it wrapped the layout but never received `<@search>`-style slots) — it is now wired like every other shell, via the new `layout-shape.ts` single source of truth for the theme layout call shape (props + slots), shared by the content layout, 404 and opt-in user pages with a consistency test.
+
+  No theme layout contract change in this release — but note for future reference: changes to `mp-layout` props or slot wiring must be listed under a dedicated "Theme layout contract" section in the changeset so downstream custom themes and `mpLayout` shells can be updated.
+
+### Patch Changes
+
+- c57c13d: Fix the Vite comparison path (`build:vite`), broken since the search-gaps work landed: two `@marko/compiler` copies (5.42.11 under `@marko/run@0.11.13`, 5.43.4 under `@marko/runtime-tags`) loaded in one process — `@marko/vite` opened the compilation session against its copy while the runtime-tags translator called `getFile()` against the other, whose module-level state was never set, so every template using attribute tags (`<@search>`, `<const/>`) failed with "Unable to access Marko File outside of a compilation". The site now declares `@marko/compiler` explicitly, aligning the whole graph on a single 5.43.4 instance (lockfile re-resolved; `@marko/run` floats to 0.11.17 within `^0.11.13`). Both bundler paths verified: `build:vite` and the Rspack build crawl 11/11; full engine suite green. A local pre-push hook now runs `build:vite` before every push so the comparison path cannot silently rot again.
+
 ## 0.4.0
 
 ### Minor Changes
