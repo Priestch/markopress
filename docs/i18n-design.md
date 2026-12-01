@@ -260,6 +260,10 @@ export function switchTargets(pathname) // [{ code, label, current, href }]：�
    rss 实例不会报错而是互相覆盖（最后一个赢）。所以 R1 只能出默认语言的 feed；要按语言
    出 feed 需要插件支持自定义 path / 数据名（未做）。
 9. **用户页不随语言换外壳**：`pages/zh/x.marko` 与其它用户页一样默认裸渲染，只进配对表。
+   2026-11-30（0.5.0 `mpLayout`）起对 opt-in 页解除：页面声明 `export const mpLayout = true`
+   后包装走 layout-shape 的 i18n 分支（`localeOf($global.url.pathname)` +
+   `site.locales[locale].*` + `switchTargets`），外壳随请求 URL 的语言变；自定义壳
+   （`mpLayout = "./shell.marko"`）不传站点数据，语言仍由壳自己推导。
 
 ## 7. 分期与验收
 
@@ -338,5 +342,6 @@ export function switchTargets(pathname) // [{ code, label, current, href }]：�
   编译器拒绝——而错误在主题文件里，**所有 docs 主题站点都会构建失败**（单测全绿发现
   不了）。已改为 `<if=(…)>`。教训：主题模板的改动必须跑一次真实 build。
 
-已知遗留（不在 R1）：§6 第 7–9 条；内置 rss / search 把 `404` 这个 entry 当普通页
-处理（feed 里有 Not Found、索引里有 404 页）——单语言站就如此，与 i18n 无关，待单独修。
+已知遗留（不在 R1）：§6 第 7–8 条（第 9 条已由 `mpLayout` 解除）。内置 rss / search 曾把
+`404` 这个 entry 当普通页处理（feed 里有 Not Found、索引里有 404 页）——单语言站就如此，
+与 i18n 无关；已修：rss 跳过 `/404`（0.4.0），search 跳过 `url === "/404"`。

@@ -126,7 +126,7 @@ plugins: [builtAt()],
 | `routesGenerated(ctx, routes)` | 路由表定稿之后：构建时一次；开发时每次重新生成路由 | 从站点的完整路由清单推导的数据——`sitemap` 插件在这里生成它的 URL 集 |
 | `transformBody(body, entry, ctx)` | 渲染某条内容时 | 在解析之前修改它的 Markdown |
 | `pageData(entry, ctx)` | 渲染某条内容时 | 额外字段，合并进该内容的 `data` |
-| `slots` | 启动时一次 | 插件提供给主题的 `mp-*` 标签名，例如 `["mp-search"]` |
+| `slots` | 启动时一次 | 插件提供给主题的 `mp-*` 标签名，例如 `["mp-search"]`。Markdown 页面、404 页面和声明了 `mpLayout` 的自定义页面都会渲染它们 |
 | `entryTypes` | 启动时一次 | 让内容层认识 Markdown 以外的文件类型 |
 
 这些钩子收到同一个上下文：

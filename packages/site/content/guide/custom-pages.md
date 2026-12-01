@@ -47,32 +47,56 @@ Components from `.markopress/components/` and markopress's own tags such as `<mp
 
 ## Using the theme shell
 
-To render a page inside the `docs` theme — top bar, sidebar, dark mode — render the theme's layout yourself. The data it needs is in the generated `.markopress/site.json`:
+To render a page inside the theme's layout — for `docs`, the top bar, sidebar and dark mode; the search box and the language switch when the site has them — declare it in the page file:
 
 ```html
-import site from "../.markopress/site.json";
-import Layout from "markopress/themes/docs/tags/mp-layout.marko";
+export const mpLayout = true;
 
-<Layout site=site.site nav=site.nav head=site.head tree=site.tree style=site.style lang=site.lang>
-  <article>
-    <h1>Showcase</h1>
-    <p>Anything Marko can render.</p>
-  </article>
-</Layout>
+<article>
+  <h1>Showcase</h1>
+  <p>Anything Marko can render.</p>
+</article>
 ```
 
-`site.json` is regenerated whenever content or config changes, and importing it keeps the page in the normal module graph, so edits apply live. The layout provides the document, the top bar and the sidebar; what goes between `<Layout>` and `</Layout>` is the page body. The layout already places that body inside a `<main>` element, so wrap it in a `<div>` or `<article>` rather than a second `<main>`. The theme's Markdown typography (`.mp-doc`) belongs to its page component and is not applied here, so bring your own `<style>`; the theme's color variables (`--mp-fg`, `--mp-border`, `--mp-accent`, …) are available and follow dark mode.
+The page is then wrapped like a Markdown page: the site's navigation and sidebar are passed to the layout, the page becomes the layout's body, and the plugin slots are wired — a page that says nothing about search gets the search box, because the search plugin declares that slot. [Showcase](/showcase) on this site is built this way.
 
-[Showcase](/showcase) on this site is built this way. It also keeps the site's search box: the box is the search plugin's UI, which generated pages pass into the layout's `search` slot, so a page that renders the layout itself passes it explicitly — as a child of `<Layout>`, before the body:
+The layout places the body inside a `<main>` element, so wrap the content in a `<div>` or `<article>` rather than a second `<main>`. The theme's Markdown typography (`.mp-doc`) belongs to its page component and is not applied here, so bring your own `<style>`; the theme's color variables (`--mp-fg`, `--mp-border`, `--mp-accent`, …) are available and follow dark mode.
+
+The declaration is read from the file's source when routes are generated; the page's code is not run. Two rules follow:
+
+- The value is a literal — `true`, `false` or a quoted path. A variable, a template literal or `let` stops the build with the file named.
+- Exports whose name starts with `mp` are reserved for the engine.
+
+Changing the declaration while the dev server runs takes effect like any edit to the page; no restart.
+
+## Your own shell
+
+`mpLayout` also accepts the path of a layout of your own, relative to the page file:
 
 ```html
-<Layout …>
-  <@search>
-    <mp-search/>
-  </@search>
-  <article>…</article>
-</Layout>
+export const mpLayout = "../.markopress/components/shell.marko";
 ```
+
+The file must exist, end in `.marko` and live outside `pages/` — anything in `pages/` becomes a route, so `.markopress/components/` is the natural place. It receives the page as its body content and the plugin slots as tag parameters: a shell that renders `input.search` gets the search box, one that does not is left alone.
+
+```html
+<!-- .markopress/components/shell.marko -->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <title>My site</title>
+</head>
+<body>
+  <nav>…</nav>
+  <main>
+    <${input.content}/>
+  </main>
+</body>
+</html>
+```
+
+A custom shell is passed no site data. It sets its own `<title>` and `<html lang>`, and imports whatever else it needs — the generated `.markopress/site.json` holds the site name, the navigation and the sidebar trees.
 
 ## Reading content in a page
 
@@ -103,7 +127,9 @@ server import { entries } from "virtual:mp/collection-content/docs";
 | `pages/showcase.marko` | `/showcase` |
 | `pages/zh/showcase.marko` | `/zh/showcase` |
 
-Each file is rendered for its own URL, so a page that uses the theme shell passes the data of its language: `site.tree` and `site.locales.en.lang` for the default, `site.locales.zh.tree` and `site.locales.zh.lang` for the Chinese one, with `home="/zh"` so the site name links to the Chinese landing page. The language switch comes from the generated `.markopress/i18n.js`: `switchTargets(pathname)` returns the current URL's counterpart in each language. [Showcase](/showcase) and [its Chinese page](/zh/showcase) are built this way.
+With `mpLayout = true` the shell follows the URL: the wrapper picks the navigation, sidebar and `lang` of the language being rendered, so the Chinese page gets the Chinese sidebar, its site name links to `/zh`, and the switch pairs the two files. [Showcase](/showcase) and [its Chinese page](/zh/showcase) are built this way; the two differ only in their text, their links and the collection they read (`docs` and `docs@zh`).
+
+A custom shell gets none of this and derives the language from the URL itself when it needs to. The helpers are in the generated `.markopress/i18n.js`: `localeOf(pathname)` and `switchTargets(pathname)`, which returns the current URL's counterpart in each language. The per-language data — site name, sidebar tree, `lang`, root path — is in `site.json` under `locales`.
 
 ## What pages don't get
 

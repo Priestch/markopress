@@ -134,4 +134,4 @@ packages/content/
 - `/home/gp/Enter/marko`（marko monorepo）**只读**。
 - 技术决策 D1–D6 已定稿于 `docs/background.md`，不重新讨论。
 - markopress 用 pnpm workspace（root 只做编排；`packages/engine` = 发布包 `markopress`、`packages/site` = dogfood 站，由 `pnpm-workspace.yaml` 管理，依赖用 `workspace:*`）。
-- 版本时点（2026-11-29）：`@marko/runtime-tags` 6.4.16（engine 精确 pin）、`@marko/compiler` ^5.42.14、`@marko/run` ^0.11.13（pre-1.0，API 会动）、`@markopack/*` ^0.5.0。
+- 版本时点（2026-12-01）：`@marko/runtime-tags` 6.4.16（engine 精确 pin）、`@marko/compiler` ^5.42.14、`@marko/run` ^0.11.13（pre-1.0，API 会动；只在 `packages/site` 的 Vite 对照路径）、`@markopack/*` ^0.6.0。

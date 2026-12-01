@@ -47,32 +47,56 @@ description: pages 目录中的 .marko 页面，用于一切不是 Markdown 的�
 
 ## 使用主题外壳
 
-要让页面渲染在 `docs` 主题里——顶栏、侧边栏、暗色模式——自己渲染主题的布局。它需要的数据在生成的 `.markopress/site.json` 里：
+要让页面渲染在主题的布局里——对 `docs` 主题来说是顶栏、侧边栏和暗色模式；站点有的话，还有搜索框和语言切换——在页面文件里声明即可：
 
 ```html
-import site from "../.markopress/site.json";
-import Layout from "markopress/themes/docs/tags/mp-layout.marko";
+export const mpLayout = true;
 
-<Layout site=site.site nav=site.nav head=site.head tree=site.tree style=site.style lang=site.lang>
-  <article>
-    <h1>演示</h1>
-    <p>Marko 能渲染的一切。</p>
-  </article>
-</Layout>
+<article>
+  <h1>演示</h1>
+  <p>Marko 能渲染的一切。</p>
+</article>
 ```
 
-`site.json` 在内容或配置变化时重新生成；import 它能让页面留在正常的模块图里，所以编辑会即时生效。布局提供文档、顶栏和侧边栏；夹在 `<Layout>` 和 `</Layout>` 之间的是页面正文。布局已经把正文放在一个 `<main>` 元素里了，所以外面再包一层 `<div>` 或 `<article>`，不要再写第二个 `<main>`。主题的 Markdown 排版（`.mp-doc`）属于它的页面组件，这里不会应用，所以请自带 `<style>`；主题的颜色变量（`--mp-fg`、`--mp-border`、`--mp-accent` 等）可以使用，并且会跟随暗色模式。
+页面随后像 Markdown 页面一样被包起来：站点的导航和侧边栏传给布局，页面成为布局的正文，插件的插槽也一并接上——页面对搜索只字未提，也能得到搜索框，因为搜索插件声明了这个插槽。本站的[演示页](/zh/showcase)就是这样构建的。
 
-本站的[演示页](/zh/showcase)就是这样构建的。它还保留了站点的搜索框：搜索框是搜索插件的 UI，生成的页面把它传给布局的 `search` 插槽，所以自己渲染布局的页面要显式传入——作为 `<Layout>` 的子节点，放在正文之前：
+布局把正文放在一个 `<main>` 元素里，所以外面再包一层 `<div>` 或 `<article>`，不要再写第二个 `<main>`。主题的 Markdown 排版（`.mp-doc`）属于它的页面组件，这里不会应用，所以请自带 `<style>`；主题的颜色变量（`--mp-fg`、`--mp-border`、`--mp-accent` 等）可以使用，并且会跟随暗色模式。
+
+这个声明在生成路由时从文件源码里读取，不会运行页面代码。由此有两条规则：
+
+- 值必须是字面量——`true`、`false` 或带引号的路径。变量、模板字符串或 `let` 会让构建失败，并指出文件名。
+- 以 `mp` 开头的导出名保留给引擎。
+
+开发服务器运行期间修改这个声明，和编辑页面一样即时生效，无需重启。
+
+## 自己的外壳
+
+`mpLayout` 也接受一个自定义布局的路径，相对页面文件：
 
 ```html
-<Layout …>
-  <@search>
-    <mp-search/>
-  </@search>
-  <article>…</article>
-</Layout>
+export const mpLayout = "../.markopress/components/shell.marko";
 ```
+
+这个文件必须存在、以 `.marko` 结尾，并且位于 `pages/` 之外——`pages/` 里的任何东西都会成为路由，所以 `.markopress/components/` 是自然的去处。它以页面作为自己的正文内容，以插件插槽作为标签参数：渲染 `input.search` 的外壳会得到搜索框，不渲染的则不受影响。
+
+```html
+<!-- .markopress/components/shell.marko -->
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8"/>
+  <title>我的站点</title>
+</head>
+<body>
+  <nav>…</nav>
+  <main>
+    <${input.content}/>
+  </main>
+</body>
+</html>
+```
+
+自定义外壳不会收到任何站点数据。`<title>` 和 `<html lang>` 由它自己设置，其余需要的东西自己 import——生成的 `.markopress/site.json` 里有站名、导航和侧边栏树。
 
 ## 在页面中读取内容
 
@@ -103,7 +127,9 @@ server import { entries } from "virtual:mp/collection-content/docs";
 | `pages/showcase.marko` | `/showcase` |
 | `pages/zh/showcase.marko` | `/zh/showcase` |
 
-每个文件为自己的 URL 渲染，所以使用主题外壳的页面要传入它那种语言的数据：默认语言用 `site.tree` 和 `site.locales.en.lang`，中文用 `site.locales.zh.tree` 和 `site.locales.zh.lang`，并把 `home` 设为 `"/zh"`，让站点名链接到中文首页。语言切换的数据来自生成的 `.markopress/i18n.js`：`switchTargets(pathname)` 返回当前 URL 在各种语言里对应的页面。[演示页](/showcase)和[它的中文版](/zh/showcase)就是这样构建的。
+`mpLayout = true` 时，外壳跟随 URL：包装按正在渲染的语言选取导航、侧边栏和 `lang`，所以中文页面得到中文侧边栏，站名链接到 `/zh`，切换器把两个文件配成一对。[演示页](/showcase)和[它的中文版](/zh/showcase)就是这样构建的；两个文件只在文字、链接和读取的集合（`docs` 与 `docs@zh`）上不同。
+
+自定义外壳得不到这些，需要时自己从 URL 推导语言。辅助函数在生成的 `.markopress/i18n.js` 里：`localeOf(pathname)` 和 `switchTargets(pathname)`，后者返回当前 URL 在各种语言里对应的页面。每种语言的数据——站名、侧边栏树、`lang`、根路径——在 `site.json` 的 `locales` 下。
 
 ## 页面得不到的东西
 
