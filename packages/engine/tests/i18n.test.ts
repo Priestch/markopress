@@ -190,8 +190,8 @@ describe("projectPage + buildSiteData（分语言建树）", () => {
   const mirror = [en("index", "Home"), en("guide/index", "Guide"), en("guide/intro", "Intro"), zh("index", "首页"), zh("guide/index", "指南"), zh("guide/intro", "简介")];
   const withGap = [...mirror, en("changelog", "Changelog")];
   const names = ["docs", "docs@zh"];
-  const build = (pages: Array<PageProjection>, i18n?: I18nSettings, theme: ThemeOptions = {}, userPages?: Array<{ rel: string; route: string }>) =>
-    buildSiteData({ pages, collectionNames: names, theme, head: [], ...(i18n ? { i18n, userPages } : {}) });
+  const build = (pages: Array<PageProjection>, i18n?: I18nSettings, theme: ThemeOptions = {}, userPages?: Array<{ rel: string; route: string }>, lang?: string) =>
+    buildSiteData({ pages, collectionNames: names, theme, head: [], ...(lang ? { lang } : {}), ...(i18n ? { i18n, userPages } : {}) });
   /** 结构形状（不看标题/链接）：分语言的树必须同形 */
   const shape = (nodes: Array<SidebarNode>): unknown =>
     nodes.map((node) => (node.type === "page" ? "page" : ["group", shape((node as { children: Array<SidebarNode> }).children)]));
@@ -212,6 +212,20 @@ describe("projectPage + buildSiteData（分语言建树）", () => {
     const data = build([plain("index", "Home"), plain("guide/intro", "Intro")]);
     expect(Object.keys(data)).toEqual(["site", "style", "nav", "head", "tree", "flat"]);
     expect(hrefs(data.flat)).toEqual(["/", "/guide/intro"]);
+  });
+
+  it("单语言站 config.lang → site.json 的 lang 键（排在 site 后）；未配置不出键", () => {
+    const pages = [plain("index", "Home")];
+    expect(build(pages, undefined, {}, undefined, "zh-CN")).toMatchObject({ site: "markopress", lang: "zh-CN" });
+    expect(Object.keys(build(pages, undefined, {}, undefined, "en"))).toEqual([
+      "site", "lang", "style", "nav", "head", "tree", "flat",
+    ]);
+  });
+
+  it("声明 i18n 时 lang 不进 site.json（每页 lang = locale code，在 locales[<code>].lang）", () => {
+    const data = build(mirror, settings, {}, undefined, "en-GB");
+    expect("lang" in data).toBe(false);
+    expect(data.locales!.en.lang).toBe("en");
   });
 
   it("i18n：每种语言一棵树——结构同形、链接带语言前缀；顶层 tree/flat = 默认语言", () => {
@@ -284,15 +298,15 @@ describe("配对表 / 用户页语言", () => {
 describe("生成模板（i18n 分支 / 单语言原形）", () => {
   const theme = { dir: "/repo/packages/engine/themes/docs", tagsDir: "tags" };
 
-  it("单语言：三份模板不含任何 i18n 痕迹", () => {
+  it("单语言：三份模板不含任何 i18n 痕迹；lang 静态取自 site.json（config.lang，未配置 = undefined）", () => {
     const layout = layoutTemplate(theme, [], undefined);
     expect(layout).not.toContain("i18n.js");
     expect(layout).toContain(
-      `<Layout site=site.site nav=site.nav head=site.head tree=site.tree style=site.style content=input.content>`,
+      `<Layout site=site.site nav=site.nav head=site.head tree=site.tree style=site.style lang=site.lang content=input.content>`,
     );
     expect(pageTemplate(theme, "docs", "intro", "/intro")).toContain(`nav=neighbors("/intro") flat=site.flat`);
     expect(notFoundTemplate(theme, "docs")).toContain(
-      `<Layout site=site.site nav=site.nav head=site.head tree=site.tree style=site.style>`,
+      `<Layout site=site.site nav=site.nav head=site.head tree=site.tree style=site.style lang=site.lang>`,
     );
   });
 

@@ -49,7 +49,9 @@ export function themeLayoutParts(
       siteImport: `import site from "${ref(join(genDir, "site.json"))}"`,
       layoutImport,
       prelude: [],
-      open: `<Layout site=site.site nav=site.nav head=site.head tree=site.tree style=site.style${
+      // 单语言站的 <html lang>（config.lang）：site.json 仅在配置了 lang 时带 lang 键，
+      // 这里静态地透传（三个消费点——组 layout / 404 / mpLayout 用户页包装——一并覆盖）
+      open: `<Layout site=site.site nav=site.nav head=site.head tree=site.tree style=site.style lang=site.lang${
         contentRef === "attr" ? " content=input.content" : ""
       }>`,
       close: `</Layout>`,

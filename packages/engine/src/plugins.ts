@@ -287,6 +287,13 @@ export interface MarkoPressConfig {
    */
   i18n?: I18nConfig;
   /**
+   * 站点语言（BCP 47 标签，如 "en"、"zh-CN"）→ <html lang>。单语言站用：声明 i18n
+   * 的站每页 lang = 该语言的 code，本字段被忽略。省略 = 不输出 lang 属性（浏览器按
+   * 自己的默认语言断字/读屏/翻译提示——SEO 与无障碍都吃亏，公开站点应显式声明）。
+   * 经 site.json 的 lang 字段进布局（模板保持静态，硬约束 #1）。
+   */
+  lang?: string;
+  /**
    * 插件（sitemap / rss / search 等内置 + 第三方）。缺省 = 无插件——零配置路径不该
    * 被迫写 `plugins: []`（文档的快速上手都省略它；曾经类型必填、运行时宽容，照文档
    * 抄的配置过不了 tsc）。装配层归一化为数组（content.ts setup），下游不再判空。
@@ -406,6 +413,20 @@ export function routeIdFor(prefix: string | undefined, id: string): string {
     }
   }
   return `${prefix}/${id}`;
+}
+
+/**
+ * config.lang → <html lang>（装配期 fail fast：必须是非空字符串）。未声明 ⇒ undefined。
+ * 不校验 BCP-47 语法——引擎不消费这个值，只是把它交给浏览器。
+ */
+export function normalizeLang(lang: unknown): string | undefined {
+  if (lang === undefined) return undefined;
+  if (typeof lang !== "string" || !lang.trim()) {
+    throw new Error(
+      `[markopress] config.lang 必须是非空字符串（BCP 47 标签，如 "en"、"zh-CN"）——收到 ${JSON.stringify(lang)}`,
+    );
+  }
+  return lang.trim();
 }
 
 /**

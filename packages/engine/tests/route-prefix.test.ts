@@ -7,8 +7,20 @@ import { describe, expect, it } from "vitest";
 import type { CollectionConfig, ContentConfig, DataEntry } from "../src/content/index.ts";
 import { pageFileFor, projectPage, sidebarEntries } from "../src/gen-routes.ts";
 import { titleIndex } from "../src/patch-titles.ts";
-import { routeFor, routeIdFor } from "../src/plugins.ts";
+import { normalizeLang, routeFor, routeIdFor } from "../src/plugins.ts";
 import { buildSidebar, type SidebarGroupNode, type SidebarNode } from "../src/sidebar.ts";
+
+describe("config.lang（单语言站 <html lang>）", () => {
+  it("未声明 ⇒ undefined（site.json 不出 lang 键）；声明 ⇒ 去首尾空白", () => {
+    expect(normalizeLang(undefined)).toBeUndefined();
+    expect(normalizeLang("zh-CN")).toBe("zh-CN");
+    expect(normalizeLang("  en ")).toBe("en");
+  });
+
+  it.each(["", "   ", 42, null, {}])("非法值 fail fast：%j", (lang) => {
+    expect(() => normalizeLang(lang)).toThrow(/config\.lang/s);
+  });
+});
 
 describe("routeIdFor 集合路由前缀", () => {
   it("prefix 拼在 entry id 前；无 prefix 原样透传", () => {

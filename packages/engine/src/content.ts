@@ -48,6 +48,7 @@ import {
   type ImagesConfig,
   normalizeImagesConfig,
   type ImagesSettings,
+  normalizeLang,
   writePluginData,
   pluginCtxFor,
 } from "./plugins.ts";
@@ -100,6 +101,8 @@ export interface SyncedContent {
   images: ImagesSettings;
   /** 多语言设置（config.i18n 归一化；undefined = 未声明——零配置路径） */
   i18n: I18nSettings | undefined;
+  /** 站点语言（config.lang；仅单语言站——声明 i18n 时每页 lang = locale code，这里为 undefined） */
+  lang: string | undefined;
   /** 集合名 → 语言归属（i18n 集合展开的产物；未声明 i18n = 空表）——gen-routes 分语言建树 / 配对表的依据 */
   collectionLocales: Map<string, CollectionLocale>;
   /** SSG 显式页面清单（config.ssg 透传；仅 rspack-build 消费——参数路由枚举） */
@@ -376,6 +379,8 @@ async function setup(): Promise<SyncedContent> {
     dev: pressConfig.dev,
     images,
     i18n,
+    // 单语言站的 <html lang>；声明 i18n 时忽略（每页 lang = locale code，buildSiteData 分语言给）
+    lang: i18n ? undefined : normalizeLang(merged.lang),
     collectionLocales: expanded.locales,
     ssg: pressConfig.ssg,
     pluginsReady,

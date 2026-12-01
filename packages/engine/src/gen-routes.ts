@@ -7,7 +7,8 @@
 //   .markopress/routes/+404.marko          内容驱动 404（根特例；根无 layout ⇒ 包装内显式包 Layout）
 //   .markopress/routes/_pages/<user>+page.marko    用户页薄包装（user-pages.ts，显式 import pages/ 真身）
 //   .markopress/site.json                 站点数据模块（site/style/nav/head/tree/flat；变化走模块图）
-//                                            i18n 站点多 defaultLocale/locales[<code>]/alternates
+//                                            单语言站配了 config.lang 多一个 lang；i18n 站点多
+//                                            defaultLocale/locales[<code>]/alternates
 //   .markopress/page-nav.js               静态邻居助手（生成一次，永不变化）
 //   .markopress/i18n.js                   静态语言助手（仅 i18n 站点；渲染期从 $global.url 推导语言）
 //   .markopress/urls.json                 SSG 显式 URL 清单（未来带参数路由用）
@@ -305,10 +306,13 @@ export function pruneGeneratedTree(
   return removed;
 }
 
-/** site.json 的形状。未声明 i18n = 前六个键（逐字节不变）；i18n 站点多三个键——
- *  顶层 tree/flat 仍是默认语言（单语言消费者零改动），每种语言各有一棵树（§4.3） */
+/** site.json 的形状。未声明 i18n = 前六个键（逐字节不变；单语言站配了 config.lang 多一个
+ *  lang 键）；i18n 站点多三个键——顶层 tree/flat 仍是默认语言（单语言消费者零改动），
+ *  每种语言各有一棵树（§4.3） */
 export interface SiteData {
   site: string;
+  /** <html lang>（config.lang）。仅单语言站且配置了才有这个键——布局静态地写 lang=site.lang */
+  lang?: string;
   style: ThemeOptions["style"];
   nav: NonNullable<ThemeOptions["nav"]>;
   head: Array<HeadEntry>;
@@ -349,6 +353,8 @@ export function buildSiteData(input: {
   collectionNames: Array<string>;
   theme: ThemeOptions;
   head: Array<HeadEntry>;
+  /** 单语言站的 <html lang>（config.lang）；声明 i18n 时调用方不传（每页 lang = locale code） */
+  lang?: string;
   i18n?: I18nSettings;
   /** 用户页（pages/ 的扫描结果；只在 i18n 下参与配对表——用户页不进侧边栏树） */
   userPages?: Array<{ rel: string; route: string }>;
@@ -361,6 +367,9 @@ export function buildSiteData(input: {
   const site = theme.site ?? "markopress";
   const base = {
     site,
+    // 键只在单语言站配置了 lang 时出现：没配的站点 site.json 逐字节不变；i18n 站每页
+    // lang = locale code（locales[<code>].lang），顶层不出 lang
+    ...(!i18n && input.lang ? { lang: input.lang } : {}),
     style: theme.style ?? "default",
     nav: theme.nav ?? [],
     // 站点级 head 条目（config.head；与主题无关的站点关切搭此便车进布局）
@@ -403,7 +412,7 @@ export function buildSiteData(input: {
 }
 
 export async function generateRoutes(): Promise<GenerateResult> {
-  const { store, config, plugins, pluginCtx, theme, head, i18n, collectionLocales } = await ensureSynced();
+  const { store, config, plugins, pluginCtx, theme, head, i18n, lang, collectionLocales } = await ensureSynced();
   mkdirSync(ROUTES_DIR, { recursive: true });
   // 树形（§4.2）：_content/ = 派生内容页 + 主题外壳；_pages/ = 用户页薄包装（镜像自管）
   const CONTENT_DIR = join(ROUTES_DIR, "_content");
@@ -446,6 +455,7 @@ export async function generateRoutes(): Promise<GenerateResult> {
     collectionNames: Object.keys(config.collections),
     theme: theme.options,
     head,
+    lang,
     ...(i18n ? { i18n, userPages } : {}),
   });
 
