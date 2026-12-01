@@ -4,7 +4,7 @@
 // 取类型与助手）；打包器特定代码只允许出现在虚拟模块解析与 watcher 层。四条硬纪律
 // （确定性 / 死锁 / 双路 / 增量）的落点见 plugin-design.md §6。
 //
-// 装配点唯一：content.ts setup()（加载 markopress.config.ts → 实例化 → 注册面合并 →
+// 装配点唯一：content.ts setup()（加载 .markopress/config.ts → 实例化 → 注册面合并 →
 // 全量 contentSynced）。本文件不 import content.ts（避免环），store/config/render 由
 // setup() 经参数注入。
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -75,7 +75,9 @@ export interface PluginCtx {
   render(entry: DataEntry): Promise<RenderedMarkdown>;
   /** entry id → URL，与 gen-routes 的路由派生同源（不得各自实现，会漂移）。
    *  route: false 的集合返回 null——调用方（内置三件等）跳过 null（无 URL 的
-   *  订阅项/搜索结果/sitemap 条目没有意义） */
+   *  订阅项/搜索结果/sitemap 条目没有意义）。404 不在此拦（entry 的 URL 是真实的）
+   *  ——rss/search/sitemap 按消费方语义各自排除，与 gen-routes 把它排除出
+   *  sidebar/prev-next 同源。 */
   urlOf(collection: string, id: string): string | null;
   /** 产出数据模块 → .markopress/plugin-data/<name>.js + virtual:mp/plugin/<name> */
   setData(name: string, value: unknown): Promise<void>;
@@ -271,10 +273,10 @@ export function normalizeI18nConfig(config: I18nConfig | undefined): I18nSetting
 }
 
 export interface MarkoPressConfig {
-  /** 站点级 head 条目（与主题无关——换主题不丢统计/字体；经 sidebar.json → 生成器 → 主题） */
+  /** 站点级 head 条目（与主题无关——换主题不丢统计/字体；经 site.json → 生成器 → 主题） */
   head?: Array<HeadEntry>;
   /**
-   * 内容集合（markopress-content 契约：loader + schema）。与管线共居
+   * 内容集合（内容层契约：loader + schema）。与管线共居
    * .markopress/config.ts 一个文件（用户面合一）；装配层（content.ts）按键
    * 分发——collections 子树单独算 store digest，与内容层包的契约零耦合。
    */
@@ -285,7 +287,19 @@ export interface MarkoPressConfig {
    * digest 进配置指纹：改 locales 即全量重建，零新增失效代码。
    */
   i18n?: I18nConfig;
-  plugins: Array<MarkoPressPlugin>;
+  /**
+   * 站点语言（BCP 47 标签，如 "en"、"zh-CN"）→ <html lang>。单语言站用：声明 i18n
+   * 的站每页 lang = 该语言的 code，本字段被忽略。省略 = 不输出 lang 属性（浏览器按
+   * 自己的默认语言断字/读屏/翻译提示——SEO 与无障碍都吃亏，公开站点应显式声明）。
+   * 经 site.json 的 lang 字段进布局（模板保持静态，硬约束 #1）。
+   */
+  lang?: string;
+  /**
+   * 插件（sitemap / rss / search 等内置 + 第三方）。缺省 = 无插件——零配置路径不该
+   * 被迫写 `plugins: []`（文档的快速上手都省略它；曾经类型必填、运行时宽容，照文档
+   * 抄的配置过不了 tsc）。装配层归一化为数组（content.ts setup），下游不再判空。
+   */
+  plugins?: Array<MarkoPressPlugin>;
   /**
    * markdown 管线配置（R1）：unified 直通 + shiki。核心配置而非插件——
    * 变更本文件（含此字段）即触发两路 watcher 的 resetSynced 全量重建，
@@ -336,7 +350,7 @@ export interface ThemeConfig {
 }
 
 export interface ThemeOptions {
-  /** 站名（顶栏 / <title> 兜底 / sidebar.json 的 site 字段） */
+  /** 站名（顶栏 / <title> 兜底 / site.json 的 site 字段） */
   site?: string;
   /** 顶栏导航链接（theme-blog 等无侧边栏主题用；theme-docs 忽略——侧边栏即导航） */
   nav?: Array<{ href: string; label: string }>;
@@ -354,7 +368,7 @@ export interface ThemeOptions {
   /**
    * 风格预设（纯样式层，四家文档站的视觉近似）：default（GitHub 中性）/
    * vitepress / starlight / nextra / docusaurus。色值取自各家源码（见
-   * theme-docs 的 mp-layout 预设块注释）。经 sidebar.json → <html data-style> 驱动。
+   * theme-docs 的 mp-layout 预设块注释）。经 site.json → <html data-style> 驱动。
    */
   style?: ThemeStyle;
   /**
@@ -400,6 +414,20 @@ export function routeIdFor(prefix: string | undefined, id: string): string {
     }
   }
   return `${prefix}/${id}`;
+}
+
+/**
+ * config.lang → <html lang>（装配期 fail fast：必须是非空字符串）。未声明 ⇒ undefined。
+ * 不校验 BCP-47 语法——引擎不消费这个值，只是把它交给浏览器。
+ */
+export function normalizeLang(lang: unknown): string | undefined {
+  if (lang === undefined) return undefined;
+  if (typeof lang !== "string" || !lang.trim()) {
+    throw new Error(
+      `[markopress] config.lang 必须是非空字符串（BCP 47 标签，如 "en"、"zh-CN"）——收到 ${JSON.stringify(lang)}`,
+    );
+  }
+  return lang.trim();
 }
 
 /**

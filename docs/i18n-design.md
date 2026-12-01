@@ -1,6 +1,7 @@
 # i18n 构建期模式设计
 
-> 状态：**R1 已实现**（2026-11-29，分支 `wip/i18n-design`）。正文已对齐实现；与
+> 状态：**R1 已实现并合入 main**（2026-11-29 实现，同日经 PR #4 合入；此前在分支
+> `wip/i18n-design`）。正文已对齐实现；与
 > 2026-11-23 初稿的出入汇总在 §10。首个消费者 = markopress 官网
 > （单站、主语言 en、zh 镜像）；同时回应 `docs/pdflux-pilot-blockers.md` #1 的
 > nanodoc 半边（构建期双产物形态在本设计中只是 R3 留门，不是交付物）。
@@ -250,13 +251,19 @@ export function switchTargets(pathname) // [{ code, label, current, href }]：�
 3. **非 glob 集合 + i18n**：fail fast（strapi/自定义 loader 的 locale 面 = R3）。
 4. **会话中途新建 locale 目录**：需重启 dev。
 5. **`pages/<locale>/404.marko`**：不支持，落成普通页 + generateRoutes 期 warn。
-6. **主题 UI 字符串**（搜索占位符等）：R1 仅 en（硬编码现状），R2 字典化。
+6. **主题 UI 字符串**：docs 主题硬编码英文（Skip to content / On this page / 切换器 title…），
+   blog 主题硬编码中文（最近文章 / 较早·较新），都不随语言变；搜索 UI 文案另有
+   `search({ lang, labels })`（内置 zh / en 词典，**缺省 zh**），也不随页面语言切换。R2 字典化。
 7. **nav / head 只有站点级一份**：顶栏 nav 链接与 head 条目不随语言变（自己写 `/zh/...`
    链接可以）；per-locale 覆盖、hreflang = R2。
 8. **一个站点只有一份 feed**：rss 的路径（`/rss.xml`）与数据名（`rss`）是写死的，声明两个
    rss 实例不会报错而是互相覆盖（最后一个赢）。所以 R1 只能出默认语言的 feed；要按语言
    出 feed 需要插件支持自定义 path / 数据名（未做）。
 9. **用户页不随语言换外壳**：`pages/zh/x.marko` 与其它用户页一样默认裸渲染，只进配对表。
+   2026-11-30（0.5.0 `mpLayout`）起对 opt-in 页解除：页面声明 `export const mpLayout = true`
+   后包装走 layout-shape 的 i18n 分支（`localeOf($global.url.pathname)` +
+   `site.locales[locale].*` + `switchTargets`），外壳随请求 URL 的语言变；自定义壳
+   （`mpLayout = "./shell.marko"`）不传站点数据，语言仍由壳自己推导。
 
 ## 7. 分期与验收
 
@@ -335,5 +342,6 @@ export function switchTargets(pathname) // [{ code, label, current, href }]：�
   编译器拒绝——而错误在主题文件里，**所有 docs 主题站点都会构建失败**（单测全绿发现
   不了）。已改为 `<if=(…)>`。教训：主题模板的改动必须跑一次真实 build。
 
-已知遗留（不在 R1）：§6 第 7–9 条；内置 rss / search 把 `404` 这个 entry 当普通页
-处理（feed 里有 Not Found、索引里有 404 页）——单语言站就如此，与 i18n 无关，待单独修。
+已知遗留（不在 R1）：§6 第 7–8 条（第 9 条已由 `mpLayout` 解除）。内置 rss / search 曾把
+`404` 这个 entry 当普通页处理（feed 里有 Not Found、索引里有 404 页）——单语言站就如此，
+与 i18n 无关；已修：rss 跳过 `/404`（0.4.0），search 跳过 `url === "/404"`。

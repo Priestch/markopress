@@ -1,6 +1,10 @@
-# 插件系统钩子设计（v0 纸面设计）
+# 插件系统钩子设计（v0）
 
 > 状态：纸面设计 + **spike 验证完成**（2026-10-15，§8 双路实测全过；两处上游/管线修复已落地）。
+> **as-built（2026-11-29）**：v0 已实现并随单包 `markopress` 发布——接口与助手在
+> `packages/engine/src/plugins.ts`，三个试金石即内置 `sitemap` / `rss` / `search`
+> （`packages/engine/src/builtins/`），与 `defineMarkoPressConfig` 同从 `"markopress"` 导出。
+> 下文保留设计推导；与实现有出入处以「as-built」注记为准（§0 表、§1 配置面、§2 接口、§4 时序、§5.2、§7 head 面）。
 > 功能规划与分轮见 `docs/plugin-plan.md`（本文 = 其 R2 的第一步）。
 > 方法同 `docs/wp-loader-design.md`：拿 sitemap / rss / local-search 三个试金石插件把钩子在纸上跑一遍——
 > 跑不通改钩子，不改插件去凑。
@@ -13,11 +17,11 @@ markopress 已有的扩展点各有归属，本设计只补「app 级编排钩�
 
 | 已有扩展点 | 机制 | 与本设计的关系 |
 |---|---|---|
-| 内容源（glob / wp / …） | loader 契约（packages/content） | 正交；插件可以携带 loader，但 loader 不是插件 |
+| 内容源（glob / strapi / 自定义） | loader 契约（`packages/engine/src/content/`） | 正交；插件可以携带 loader，但 loader 不是插件 |
 | 内容格式（md / mdx / …） | EntryType 契约 | **注册面进插件**（entryTypes 数组，契约现成） |
-| md 加工（shiki / katex / …） | unified 直通（R1 的 markdown 配置） | 声明性合并面进插件（markdown partial） |
+| md 加工（shiki / katex / …） | unified 直通（站点 config 的 `markdown.remarkPlugins` / `rehypePlugins`） | as-built：**没有**插件级 markdown 合并面（初稿的 `markdown?` 插件字段未落地） |
 | 主题（布局 + 组件） | D5 taglib（就近 package 依赖探测，外部主题须自行声明） | 正交；插件可随附组件，发现走编译器现成机制 |
-| 部署目标 | marko-run adapter（D1） | 不碰 |
+| 部署目标 | adapter-static（经 markopack） | 不碰 |
 | 渲染器（contentType → HTML） | 未来注册表 | **v0 不开**（YAGNI：今天只有 md 渲染器） |
 
 对 Astro 的裁剪：不设 `addRenderer`（无 islands 问题）、不设 `injectScript` / `injectRoute` 运行时注入面
@@ -27,22 +31,21 @@ Phase 3 既定形状的四类钩子点中，layout 一类 v0 缓开，理由见 
 
 ## 1. 配置面与装配点
 
-新配置文件 `markopress.config.ts`（与 `content.config.ts` 分工：那边管数据源，这边管管线与插件）：
+as-built：**唯一用户配置 `.markopress/config.ts`**（初稿的 `markopress.config.ts` /
+`content.config.ts` 两文件分工没有落地——v0.1.0 单包定案后 collections 与管线共居一文件）：
 
 ```ts
-import { defineMarkoPressConfig } from "markopress"; // v0 从 scripts/ 共享层导出
-import { sitemap } from "markopress-plugin-sitemap";
-import { rss } from "markopress-plugin-rss";
-import { search } from "markopress-plugin-search";
+// .markopress/config.ts
+import { defineMarkoPressConfig, rss, search, sitemap } from "markopress";
 
 export default defineMarkoPressConfig({
-  markdown: { remarkPlugins: [], rehypePlugins: [] }, // R1 的直通面
-  plugins: [sitemap({ site: "https://…" }), rss({ collection: "docs" }), search()],
+  markdown: { remarkPlugins: [], rehypePlugins: [] }, // 直通面
+  plugins: [sitemap({ site: "https://…" }), rss({ site: "https://…" }), search()],
 });
 ```
 
-装配点唯一：`content.ts setup()`（ensureSynced 单例内），加载方式与 content.config.ts 同款
-（动态 import + `?t=` 防模块缓存）。两路（Vite / Rspack）的一切入口都经 ensureSynced /
+装配点唯一：`content.ts setup()`（ensureSynced 单例内），加载方式 = 动态 import + `?t=` 防模块缓存。
+两路（Vite / Rspack）的一切入口都经 ensureSynced /
 generateRoutes / writeContentModules，插件因此**天然双路可用，不感知后端**。
 
 ## 2. 钩子清单（v0 接口）
@@ -52,8 +55,8 @@ export interface MarkoPressPlugin {
   name: string;
 
   // —— 注册面（装配期求值一次，纯声明）——
-  entryTypes?: Array<EntryType>;        // 并入 ContentSyncer 的 entryTypes（content.ts:70 现硬编码处）
-  markdown?: Partial<MarkdownOptions>;  // remarkPlugins/rehypePlugins 按声明序拼接；标量后声明者赢
+  entryTypes?: Array<EntryType>;        // 并入 ContentSyncer 的 entryTypes（与内置 .md entryType 同链）
+  slots?: Array<string>;                // 本包 taglib 实现的保留槽位名（如 ["mp-search"]，装配期撞名 fail fast）
   staticData?: Record<string, unknown>; // 键 = 模块名：装配期落盘 plugin-data/<name>.js，UI tag 可静态 import（§3）
 
   // —— 读路径（store 就绪后；dev 后台执行，不阻塞 ready）——
@@ -75,7 +78,8 @@ export interface PluginCtx {
   config: ContentConfig;
   render(entry: DataEntry): Promise<RenderedMarkdown>;  // 共享渲染实例 ⇒ digest 缓存复用；
                                                         // 纯数据 entry（无 body）⇒ 空 segments/headings（src/entry-render.ts）
-  urlOf(collection: string, id: string): string | null; // 从 gen-routes 的 routeFor 抽出共用；route:false 的集合 = null
+  urlOf(collection: string, id: string): string | null; // 从 gen-routes 的 routeFor 抽出共用；route:false 的集合 = null；
+                                                        // 404 如实返回 /404——rss/search 各自按消费方语义排除
   setData(name: string, value: unknown): Promise<void>; // → plugin-data + virtual:mp/plugin/<name>
   i18n?: I18nSettings;                                  // 多语言站点的设置（未声明 i18n = undefined）
 }
@@ -155,11 +159,11 @@ export interface RouteInfo {
 
 ```
 ensureSynced:
-  load markopress.config.ts → 实例化 plugins（工厂重跑）
+  load .markopress/config.ts → 实例化 plugins（工厂重跑）
   ContentSyncer({ entryTypes: [markdownEntryType, …pluginEntryTypes] })
   sync() 全量
+  typegen（as-built：先于 contentSynced——content.d.ts 只依赖 config 类型，不等插件产物）
   contentSynced(ctx) 全量 —— build：await（产物必须齐）；dev：后台（不阻塞 ready，完成后失效产物模块）
-  typegen
 generateRoutes(): pages ∪ plugins.routes() → 写 +page.marko / +handler.mjs / 差集清理
   → routesGenerated(ctx, routes) 通知（路由表定稿；收集型插件——sitemap——据此产 URL 集）
 writeContentModules()（Rspack 落盘；Vite 走 load 惰性）
@@ -175,7 +179,7 @@ dev 单文件编辑（新增共享函数 `applyContentChange(event)`，两路 wa
 4. slug 增/删 → generateRoutes()（差集 = 单路由文件事件，既有机制不变）
 ```
 
-config 变更（content.config.ts / markopress.config.ts 任一）：resetSynced → 全部重来
+config 变更（`.markopress/config.ts`）：resetSynced → 全部重来
 （配置指纹不同 ⇒ store clearAll，既有机制不变）。
 
 失败语义：build 中插件抛错 = 硬失败（报错带插件名，原始错误挂 cause；实现 = runContentSynced
@@ -191,7 +195,7 @@ env 未设时按 dev 语义处理。
 export function sitemap(opts: { site: string }): MarkoPressPlugin {
   return {
     name: "sitemap",
-    routes: () => [{ path: "/sitemap.xml", handlerModule: "markopress-plugin-sitemap/handler" }],
+    routes: () => [{ path: "/sitemap.xml", handlerModule: "markopress/sitemap-handler" }],
     async routesGenerated(ctx, routes) {
       const urls = routes
         .filter((r) => r.origin !== "plugin") // handler 路由是端点不是页面
@@ -218,20 +222,23 @@ export function sitemap(opts: { site: string }): MarkoPressPlugin {
 ### 5.2 rss
 
 ```ts
-export function rss(opts: { collection: string; site: string; limit?: number }): MarkoPressPlugin {
+export function rss(opts: { site: string; title?: string; description?: string; collections?: string[]; limit?: number; dateField?: string }): MarkoPressPlugin {
   return {
     name: "rss",
-    routes: () => [{ path: "/rss.xml", handlerModule: "markopress-plugin-rss/handler" }],
+    routes: () => [{ path: "/rss.xml", handlerModule: "markopress/rss-handler" }],
     async contentSynced(ctx, changed) {
-      const items = await renderItems(ctx, opts, changed); // 排序/date 取自 entry.data（zod schema 约束）
+      const items = await projectItems(ctx, opts, changed); // 排序/date 取自 entry.data（zod schema 约束）
       await ctx.setData("rss", items);
     },
   };
 }
 ```
 
-- 额外用到的面：**render(entry)**——excerpt 取渲染后首段。关键在 render 是共享实例，与页面渲染
+- 走查时设想的额外面：**render(entry)**——excerpt 取渲染后首段。关键在 render 是共享实例，与页面渲染
   共用 digest 缓存，不产生第二份渲染。
+- as-built：rss **不用 render**——`description` 只取 frontmatter 的 `description` 字段（避免
+  contentSynced 期全站渲染，见 `src/builtins/rss.ts` 头注）；「render 必须共享实例」这条契约由
+  search 兑现（§9 #3 仍有效）。`collections` 是数组（缺省 = 全部集合；多语言站缺省只含默认语言）。
 - 增量性：changed 给出受影响 ids → 只重算对应 item（插件内 Map 缓存），再整体序列化一次。
   每次编辑都改 rss 数据是语义正确的（正文 / 时间变了），走模块图失效，/rss.xml 在 dev 即时更新。
 - 走查结论：**✅ 跑通；逼出「render 必须共享实例」入契约（§9 #3）**。
@@ -251,7 +258,7 @@ export function rss(opts: { collection: string; site: string; limit?: number }):
      契约不感知。
 - 走查结论：**✅ 跑通（带上述两条编排规则）**。
 
-**落地注记（R3 已实现，`packages/plugin-search`，逼出两条契约事实）**：
+**落地注记（as-built：内置 `search` = `packages/engine/src/builtins/search.ts` + `tags/mp-search.marko`；逼出下列契约事实）**：
 
 1. **槽位接线归生成器，不归主题模板**。Marko 对未注册 tag 是**硬错误**（无「空 custom element
    透传」）；且 taglib 依赖探测从模板**就近 package.json** 出发（lasso-package-root），主题包内
@@ -292,7 +299,7 @@ renderer 以有效 digest 为键——原始 digest 与变换后的缓存互不�
 |---|---|---|
 | layout 钩子 | 布局选择已是 frontmatter `layout:`（D5）；布局触碰直连死锁红线 | 主题系统落地 |
 | renderers 注册面 | 只有 md 一个渲染器（YAGNI；content AGENTS 红线「ctx 按需加」） | 第二个渲染器（mdx / 纯 html）出现 |
-| injectScript / head 面 | seo / analytics 需求真实但量小；先看 R2 三插件是否真撞上 | R3 做 og / seo 时定 |
+| injectScript / head 面 | seo / analytics 需求真实但量小；先看 R2 三插件是否真撞上。as-built：站点级 `config.head[]`（HeadEntry）已落地——是 config 而非插件钩子，插件仍无 head 注入面 | 插件确需按页/按内容注入 head 时 |
 | 拉取式惰性数据模块 | 当前只有 search 一个消费者 | search 的 dev 启动成本实测不可接受时 |
 | buildEnd / postbuild 钩子 | 只有产物索引类方案（Pagefind：postbuild 爬 dist HTML）需要；dev 搜索是 MiniSearch 路线的既有优势，不为它开钩子 | 有人真的做 pagefind 类插件（槽位契约已留缝：实现 `mp-search` 槽位 + buildEnd 索引） |
 | pageData 的 typegen | content.d.ts 不知插件字段；模板内可用但弱类型 | 首个 dogfood 痛点出现 |
@@ -317,7 +324,8 @@ renderer 以有效 digest 为键——原始 digest 与变换后的缓存互不�
 
 **spike 遗物（R2 实现的种子）**：`gen-routes.ts` 的 SPIKE 块（= routes 钩子生成器的雏形）、
 `.markopress/spike-plugins/` + `.markopress/plugin-data/`（= handlerModule 与 setData 产物样例）。
-（`packages/mp-spike-search` 假包已被 `packages/plugin-search` 取代删除——taglib 写法参考后者。）
+（spike 期的假包 `packages/mp-spike-search` 与其继任 `packages/plugin-search` 都已随 v0.1.0
+并入引擎——taglib 写法参考 `packages/engine/tags/mp-search.marko`。）
 
 ## 9. 契约对照清单（走查逼出的要求 → 实现义务）
 
@@ -337,5 +345,6 @@ renderer 以有效 digest 为键——原始 digest 与变换后的缓存互不�
 
 ---
 
-推进顺序（对齐 plugin-plan R2）：本文件已定稿（含 spike 验证）→ 实现装配（scripts/ 共享层，
-吸收 gen-routes SPIKE 块）→ sitemap / rss / search 三插件各一 PR → dogfood 本站 → 冻结 v0。
+推进顺序（对齐 plugin-plan R2）：~~本文件定稿（含 spike 验证）→ 实现装配 → sitemap / rss / search
+三插件各一 PR → dogfood 本站 → 冻结 v0~~ —— **已全部完成**：装配层与三内置件在
+`packages/engine/src/`，dogfood = `packages/site`（`.markopress/config.ts` 的 plugins 数组）。

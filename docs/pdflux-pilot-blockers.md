@@ -9,8 +9,8 @@
 
 | # | 阻塞 | 归属 | 影响 | 状态（2026-11-11 复核） |
 |---|---|---|---|---|
-| 1 | i18n 双模式设计（pdflux 运行时切换 / nanodoc 构建期双产物） | markopress | 高——卡着陆页文案抽取与 /en | **构建期半边设计已定稿**（docs/i18n-design.md，2026-11-23：集合展开 + 渲染期 $global 推 locale；R1 待实施）。运行时半边维持 app 层路线 |
-| 2 | dev proxy：实现 + 透传 + 本地链路 | markopack → markopress | 高——卡 /blog 本地开发 | **已解决（本地源码链路跑通，dev/build 均验收）**。用户拍板「不发版，先用本地代码」——markopress 侧透传已提交（46bc488，dev.proxy commit，含 `link:` 绝对路径）；markopack 侧改动仍在其工作区，待 changesets 发版 |
+| 1 | i18n 双模式设计（pdflux 运行时切换 / nanodoc 构建期双产物） | markopress | 高——卡着陆页文案抽取与 /en | **构建期半边 R1 已实现并合入 main**（2026-11-29，PR #4；docs/i18n-design.md：集合展开 + 渲染期 $global 推 locale；R2 SEO/体验补全、R3 留门项未做）。运行时半边维持 app 层路线 |
+| 2 | dev proxy：实现 + 透传 + 本地链路 | markopack → markopress | 高——卡 /blog 本地开发 | **已解决并发版**：markopack 侧 0.5.0（2026-11-13）带 dev proxy 上 npm，markopress 已把 `link:` 切回 npm 依赖（当时 `^0.5.0`，commit cab6395；2026-12-01 起随 markopack 0.6.0 升到 `^0.6.0`；`config.dev.proxy` 仅 Rspack 主链路消费）。下文「不发版、先用本地代码」是当时的过渡决定，已失效 |
 | 3 | Strapi loader `contentPath` 默认值 | markopress | 低——试点已用选项绕过 | **已修（2026-11-11 入库）**：默认改扁平形状 `content` / `medias`（生产实例 102 条实测）；组件包装形态显式传参——设计稿 §3 已记默认值修正 |
 | 4 | CSS 管线配方（less 双侧 + bootstrap modifyVars + postcss） | markopress 文档（依赖 #2 本地链路） | 中——卡样式平移 | 对象形 server 合并已在 markopack 工作区可用 |
 | 5 | 多环境矩阵配方（SITE_ENV × locale + assetPrefix CDN） | markopress 配方 | 中——卡上线对齐 | 大部分 app 层可解，求官方配方 |
@@ -57,9 +57,10 @@
 
 **2026-11-10 更新：markopress 透传已落地，本地源码链路跑通**——`MarkoPressConfig.dev.proxy`（类型复用 markopack `DevProxyConfig`）→ `SyncedContent.dev` → `rspack-dev.ts` 的 `dev({ proxy })`；engine 依赖 `link:` 指向 `/home/gp/Enter/markopack/packages/rspack`（绝对路径绕 pnpm 12 悬空链接坑）；pdflux `.markopress/config.ts` 声明 `/api/v1`、`/crm`、`/webtool` 三条挂载。实跑验收：`/api/v1/user/info` 经 dev server → 后端 401 JSON 与直连一致、`/api/v10/*` 落本地 404（段边界）、代理响应无 reload 注入、`build:pdflux` 通过（dev 配置不进产物）。
 
-**当前决定（用户 2026-11-10 拍板）：不提交、不发版，先用本地代码，升级后面再说**。两仓库改动保留在工作区；markopack 源码改动后须先在其内 `pnpm build` 重编 dist（markopress 侧无需重装）。
+**当前决定（用户 2026-11-10 拍板）：不提交、不发版，先用本地代码，升级后面再说**。（已失效：
+markopack 0.5.0 发版后 markopress 已切回 npm 依赖，见速览 #2。）两仓库改动保留在工作区；markopack 源码改动后须先在其内 `pnpm build` 重编 dist（markopress 侧无需重装）。
 
-**升级触发条件（暂不执行，非当前待办）**：markopack 提交 + 消费 changeset 发版（当前 npm 0.4.0）、markopress 把 `link:` 切回 npm 新版本、远端推送。
+**升级触发条件（已全部执行）**：markopack 提交 + 消费 changeset 发版（当时 npm 0.4.0；0.5.0 于 2026-11-13 发布）、markopress 把 `link:` 切回 npm 新版本（cab6395）、远端推送。
 
 影响：试点 `/blog` 本地开发已可写真 API 组件（test 后端 `/api/v1/blog` 本身返回 404，组件需容错空态）；生产同源不受影响。
 
@@ -183,6 +184,12 @@ pdflux 侧 16 页 guide 二跳可各省 13K gz。数字与归因细节：
 `pai-websites/docs/pdflux-analysis.md` §3.7。
 
 ## 2026-11-13：content 契约作者面 + 纯数据 entry（chatdoc blog 首例，已修未提交）
+
+> **2026-11-30 复核**：下文三批（契约作者面 / `config.ssg.urls` / strapi `fields`）当时标的
+> 「已修未提交」「已落地未提交」均已入库（2026-11-12 的 d78a6f9、64ac1a2 等提交）并随
+> markopress 0.1.1 起发布；文中测试计数为当日值（复核当日全量 241）。另一条 as-built 边界：
+> `config.ssg.urls` 只接在 Rspack 主链路（`rspack-build.ts`），Vite 对照路径的
+> `vite.config.ts` 仍裸调 `staticAdapter()`，参数路由在对照路径上不产页面。
 
 chatdoc 系 blog 迁移（CRM REST 源）牵出的两个上游项，当日已在 markopress
 工作区落地（**未提交**，与 dev-proxy 批次同策略）：

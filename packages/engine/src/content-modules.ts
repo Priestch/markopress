@@ -2,7 +2,7 @@
 //
 //   Vite  路径：markopress-plugin.ts 的 load() 调 renderContentModule，走内存虚拟模块；
 //   Rspack 路径：writeContentModules 落盘 .markopress/vcontent/<collection>/<id>.js 真实文件，
-//               经 NormalModuleReplacementPlugin 重写解析（scripts/rspack-shared.ts），失效走
+//               经 NormalModuleReplacementPlugin 重写解析（src/rspack-shared.ts），失效走
 //               Rspack 原生 watcher（文件在编译图 fileDependencies 内，改写即重编译）。
 //
 // Rspack 侧不维持 Vite 式惰性渲染：冷启动是全图编译（所有页面都是 router 的入口模板），

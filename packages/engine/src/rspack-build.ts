@@ -43,6 +43,6 @@ await rm(staticDest, { recursive: true, force: true });
 await cp(staticSrc, staticDest, { recursive: true });
 console.log("[markopress] client assets merged into dist/server/public (self-contained static root)");
 
-// per-page <title>/description 补写（marko-run 无 head 通道；scripts/patch-titles.ts）
+// per-page <title>/description 补写（marko-run 无 head 通道；src/patch-titles.ts）
 const titled = await patchTitles(join(ROOT, "dist", "server", "public"));
 console.log(`[markopress] patched <title> on ${titled} page(s)`);

@@ -40,11 +40,13 @@ theme: { name: "docs" | "blog" | "<npm 包名>" | "./本地路径", options?: Th
 
 ## 槽位契约（生成器写死 tag 名，主题提供实现）
 
-- `mp-layout` 站点骨架：input `{ site, tree, style, nav, head, content, search? }`
+- `mp-layout` 站点骨架：input `{ site, tree, style, nav, head, content, search? }`。单语言站
+  配了 `config.lang` 时另有 `lang?`——生成布局**静态**写 `lang=site.lang`，值来自 site.json
+  的 `lang` 键（未配置不出键 ⇒ 属性不输出，产物逐字节不变）
 - **i18n 站点另传三个可选输入**（单语言站点不传——不传时的标记必须逐字节不变，
   dogfood 产物有逐字节比对；docs/i18n-design.md §4.5）：
-  - `lang?` → `<html lang=input.lang>`：未知时**不输出属性**（别写 `?? "en"`——会给
-    中文单语言站猜出 `lang="en"`）；
+  - `lang?` → `<html lang=input.lang>`（i18n 下 = 当前语言的 code）：未知时**不输出属性**
+    （别写 `?? "en"`——会给没配 `lang` 的站点猜出语言；中文单语言站应显式配 `lang: "zh-CN"`）；
   - `home?` = 当前语言的着陆 URL（顶栏 logo 链接；缺省 `/`）；
   - `languages?` = `[{ code, label, current, href }]`（生成的布局渲染期算好的切换器
     数据）：docs 主题据此渲染切换器，blog 主题暂未实现。
@@ -54,12 +56,12 @@ theme: { name: "docs" | "blog" | "<npm 包名>" | "./本地路径", options?: Th
   编译失败（` > ` 被当成标签结束），必须写 `<if=(…)>`。任何含 `>` 的属性表达式同理。
 - `mp-page` 页面骨架：input `{ page: { data, segments, headings }, nav: { prev, next }, flat }`
   （page = 虚拟模块导出；nav = page-nav.js 从 sidebar flat 序算的邻居）
-- `SidebarNode = { type: "page", title, href } | { type: "group", title, href?, children }`
+- `SidebarNode = { type: "page", title, href, date?, description? } | { type: "group", title, href?, children }`
 - 功能槽位（mp-search 等）可选：插件声明 `slots: ["mp-search"]`（mp-* 保留
   命名空间，撞名 fail fast）→ 生成器 `<@search><mp-search/></@search>` 属性体
   注入 → 主题 `<if=input.search><${input.search}/></if>`（**位置归主题，实现
   归插件**）。gating 必须在生成器——Marko 对未知 tag 是硬错误。
-- 主题**不得自 import** sidebar.json/site.json：跨包解析 app 文件是 taglib 探测
+- 主题**不得自 import** site.json：跨包解析 app 文件是 taglib 探测
   同款坑，生成器传参是唯一干净通道。
 
 ## 内置 docs 主题（themes/docs）
@@ -67,7 +69,7 @@ theme: { name: "docs" | "blog" | "<npm 包名>" | "./本地路径", options?: Th
 - 风格预设 `options.style`：default / vitepress / starlight / nextra /
   docusaurus —— 纯 CSS 变量层（只覆盖 --mp-accent/bg/bg-soft/fg/fg-muted/
   border/radius + 少量组件规则；色值出处见 mp-layout 预设块注释）。经
-  sidebar.json → `<html data-style>` 驱动。加新预设三步：ThemeStyle 联合类型
+  site.json → `<html data-style>` 驱动。加新预设三步：ThemeStyle 联合类型
   加名 → mp-layout 加亮/暗两个 token 块（**暗块必须紧跟亮块**——同特异性全靠
   顺序）→ 组件级差异加在预设区尾部。
 - mp-sidebar 渲染侧边栏树，active 态由页尾脚本按 location.pathname 标注。
@@ -77,11 +79,14 @@ theme: { name: "docs" | "blog" | "<npm 包名>" | "./本地路径", options?: Th
 
 ## 内置 blog 主题（themes/blog）
 
-- 无侧边栏顶栏（nav 走顶栏链接）+ 时间序文章流；tree/style 接收但忽略。
+- 无侧边栏顶栏（nav 走顶栏链接）+ 文章流；tree/style 接收但忽略。
 - i18n：只接 `lang` / `home`（`<html lang>` + logo 链接），切换器未实现。
 - mp-page 按 frontmatter `layout` 分流：`post`（缺省，日期头 + 较早/较新）/
-  `home`（hero + 最近 8 篇）/ `list`（全量归档倒序）/ `page`（纯文档式）。
-- 推荐 schema：title（必填）/ date / description / layout。
+  `home`（hero + 前 8 篇带日期的文章）/ `list`（全部带日期的文章）/ `page`（纯文档式）。
+- **顺序前提**：home / list 的文章序与 post 的 prev/next 都来自 flat 序——只有
+  `options.sidebar.sortBy: "date"` 时才是日期倒序（「较早/较新」才成立）；缺省 `alpha`
+  下是标题字母序。主题自己不排序（排序属共享层 `src/sidebar.ts`）。
+- 推荐配置：`options.sidebar.sortBy: "date"`；推荐 schema：title（必填）/ date / description / layout。
 
 ## 机械内容样式（engine/tags/mp-content-styles）
 
@@ -96,8 +101,12 @@ theme: { name: "docs" | "blog" | "<npm 包名>" | "./本地路径", options?: Th
 
 ## CSS 变量契约（tokens 即契约，v0.1.0 定案）
 
-- 机械样式**不导出**（theme-base 溶入 engine，无子路径导出）——外部主题按
-  契约自行实现；单一事实源 = 各主题 mp-layout 的 `:root` 声明块。
+- 机械样式只以 `<mp-content-styles/>` tag 的形式存在（没有可 import 的 CSS 模块）。
+  **taglib 发现不跨包**：@marko/compiler 按模板就近 package.json 的 deps / peerDeps /
+  devDeps 逐个加载 `<name>/marko.json`（package layer）——内置主题与 markopress 同包，
+  所以直接可用；外部主题包要用 `<mp-content-styles/>` / `<mp-head-entries>` 就把
+  `markopress` 列为 dependencies（与站点同版本），否则按下面的契约自行实现等价样式。
+  令牌单一事实源 = 各主题 mp-layout 的 `:root` 声明块。
 - 令牌面：`--mp-bg / --mp-bg-soft / --mp-fg / --mp-fg-muted / --mp-border /
   --mp-accent / --mp-radius / --mp-content-w / --mp-sidebar-w / --mp-toc-w`。
 - 暗色：`html[data-theme="dark"]` 同 token 重声明；切换键 localStorage
@@ -116,10 +125,14 @@ theme: { name: "docs" | "blog" | "<npm 包名>" | "./本地路径", options?: Th
   pin 对齐（两份 runtime-tags = hydration 炸；engine 侧 pin 6.4.16）。
 - 无框架依赖：纯 Marko 组件 + CSS；主题状态不进 Marko state（data-* + 手写
   脚本，resume 安全）。
+- 渲染义务：mp-layout 在 `<head>` 内输出 `input.head` 条目（依赖 markopress 时直接
+  `<mp-head-entries entries=input.head/>`，否则自己拼）；mp-page 输出机械内容样式
+  （依赖 markopress 时 `<mp-content-styles/>`，否则自带等价 CSS）。
 - 本地路径主题（`theme: { name: "./my-theme" }`）同形态，相对站点根解析。
 
 ## 验收
 
 - docs 站：`pnpm build`（Rspack 主链路）+ `pnpm dev` 手测（暗色三态、侧边栏、搜索）
-- blog spike：`MP_CONTENT_CONFIG=.markopress/blog.config.ts pnpm dev`
+- blog spike：在 `packages/site` 下 `MP_CONTENT_CONFIG=.markopress/blog.config.ts pnpm dev`
+  （内容直连本机 `../blog` 仓库，没有该仓库则跳过）
 - 双主题回归点：容器四色、图片几何、shiki 亮暗切换

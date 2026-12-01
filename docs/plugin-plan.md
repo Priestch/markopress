@@ -4,6 +4,13 @@
 > 生态目录抽查（awesome-astro-integrations、官方 docs，周下载为 2026-10 近似值）。
 > 钩子契约的具体设计见 `docs/plugin-design.md`（已定稿 + spike 验证）。
 >
+> **终态（2026-11-30 复核）**：R1 / R2 全部落地——三个试金石 sitemap / rss / search 均为内置
+> 插件（`packages/engine/src/builtins/`，v0.1.0 起随单包 `markopress` 发布，原
+> `packages/plugin-*` 已并入引擎）；R3（last-updated / og-image / 404·重定向清单 / 代码呈现
+> 升级）未做，其中 head 注入以站点配置 `config.head[]` 的形式落地；R4 的图片管线已作为核心
+> 能力落地（`docs/images-v2-design.md`），`wp()` 以自定义 loader（`defineLoader`）路线代替。
+> 下文「进度」与路径名为当时记录。
+>
 > **进度（2026-10-16）**：R2 的装配层与试金石 #1 已落地——`scripts/plugins.ts`（接口 + 助手）、
 > `markopress.config.ts`（装配点）、`packages/plugin-sitemap`（双路 build/dev + 增量验证通过）。
 > R1 已落地：`createMarkdownRenderer` 支持 remarkPlugins/rehypePlugins 直通、shiki 双主题默认开

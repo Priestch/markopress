@@ -1,6 +1,6 @@
-# `@markopress/markdown`
+# Markdown 子树（`src/markdown/`）
 
-**markdown 内容格式的 EntryType + unified 渲染器**（gfm + slug/headings → segments 数组）。
+**markdown 内容格式的 EntryType + unified 渲染器**（gfm + slug/headings → segments 数组）。引擎包 `markopress` 的子树（原独立包 `@markopress/markdown`，2026-10-29 并入）。
 
 ## 定位
 
@@ -29,8 +29,11 @@ import `virtual:mp/segment/…`（rspack NormalModuleReplacement / vite resolveI
 - **markopack 配套**：translator 的 hydrate 发射只看 .marko→.marko 闭包；
   .js 中转的组件需 MarkoRspackPlugin 补浏览器入口 import（clientHydrateImports，
   必须在 ?browser-entry 之前执行，否则注册晚于 init）。
-- 边缘：dev 会话中途**新增**组件文件要重启（taglib 进程缓存）；fenced code
-  内安全（不提取）。
+- 边缘：dev 会话中途**新增**组件文件要重启（taglib 进程缓存）；非 `marko`
+  围栏内安全（不提取）。反之 ```` ```marko ```` 围栏**不论几个反引号都是活的**
+  （FENCE_RE 只看 info 首词 == "marko"）——要把它当代码展示，必须套一层 info
+  不同的更长围栏；纯 Marko 片段想当代码展示就别标 `marko`（官网文档用 `html`）。
+  2026-11-30 写官网文档时 4 反引号的 ````marko 被当成活组件编译过。
 
 ## 已知边界
 

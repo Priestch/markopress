@@ -1,7 +1,7 @@
 // sitemap 插件 —— app 级插件契约的第一个真实消费者（试金石 #1：API 诚实性试纸）。
 //
-// 契约：docs/plugin-design.md。本包刻意不 import app 的类型（@markopress/core 未抽，
-// 结构化类型即可契约成立）——等 core 包落地后再换成显式类型依赖。
+// 契约：docs/plugin-design.md。本插件刻意不 import 装配层类型——与第三方插件走同一条
+// 结构化类型契约（发布包 = 单包 markopress，不再拆 @markopress/core；内置件继续当契约的诚实性试纸）。
 //
 // 产出：路由 /sitemap.xml（handler 在 ./handler.ts）+ 数据模块 virtual:mp/plugin/sitemap
 // + 伴生 /robots.txt（handler 在 ./robots-handler.ts，唯一动态字节 = Sitemap 指针行，

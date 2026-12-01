@@ -1,6 +1,11 @@
 # Strapi Loader 设计（pdflux `/log` 通道）
 
-> 状态：**已定稿（2026-11-09 review 修订），实现中**。来源：pai-websites 复刻项目首站 pdflux
+> 状态：**已实现**（2026-11-09 定稿，同月落地）。实现 = `packages/engine/src/content/loaders/strapi.ts`，
+> `strapi()` 从 `"markopress"` 导出，单测 `packages/engine/tests/content/strapi.test.ts`。
+> as-built 增项（本文定稿后追加，详见 `docs/pdflux-pilot-blockers.md` 2026-11-13 三批）：
+> `fields`（REST row 顶层字段名清单，摊平后原样进 `data`，形状由站点 zod schema 把关）、
+> `retryDelayMs`（重试退避基数，测试注入用）；§7 的 config 源码扫描 = `content.ts` 装配期的
+> `assertNoLiteralSecrets`。来源：pai-websites 复刻项目首站 pdflux
 > 的 Strapi 用法实测。前置：`docs/wp-loader-design.md`——契约级要求 1–8（id/slug 分离、
 > untouched 删除归 loader、body 只存源文本、纯数据 entry、filePath 可选……）已由 WP 场景
 > 定稿，本稿是**第二个真实源对契约的复核** + Strapi speci 需求。结论：**内容层契约原样

@@ -200,6 +200,8 @@ export function search(options: SearchOptions = {}) {
         const url = ctx.urlOf(collection, entry.id);
         // route:false 的集合无 per-entry URL——结果点了没地方去，跳过（渲染也省了）
         if (url === null) return [];
+        // 404 是站点 chrome 页不是内容——不进索引（与 rss/sitemap/侧边栏同哲学）
+        if (url === "/404") return [];
         const { segments } = await ctx.render(entry);
         const title =
           typeof entry.data[titleField] === "string"

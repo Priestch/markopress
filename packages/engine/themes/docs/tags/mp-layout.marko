@@ -1,13 +1,14 @@
 // 站点级布局槽位（docs/research/themes.md §9）：文档骨架 = 顶栏 + 侧边栏 + 页脚 + 暗色切换。
 //
-// input 契约（生成器 + .markopress/sidebar.json 提供）：
+// input 契约（生成器 + .markopress/site.json 提供）：
 //   site    站名（顶栏 logo 链接 / <title> / 页脚）
-//   tree    侧边栏树（sidebar.json 的 tree 字段；渲染在 mp-sidebar，active 态客户端标注）
-//   style   风格预设名（sidebar.json 的 style 字段 → <html data-style>，CSS 变量层切换）
+//   tree    侧边栏树（site.json 的 tree 字段；渲染在 mp-sidebar，active 态客户端标注）
+//   style   风格预设名（site.json 的 style 字段 → <html data-style>，CSS 变量层切换）
 //   content marko-run 布局融合注入的页面 render body（<${input.content}/>）
 //   search? 可选功能槽位 render body（生成器在有插件声明 slots: ["mp-search"] 时注入；
 //           主题只定位置，实现归插件包。缺省 = 无搜索插件，不渲染）
-//   lang?   <html lang>（i18n：生成布局渲染期从 $global.url 推导；单语言站不传 ⇒ 不输出属性）
+//   lang?   <html lang>（i18n：生成布局渲染期从 $global.url 推导；单语言站 = site.json 的
+//           lang（config.lang）；未配置 ⇒ 不输出属性）
 //   home?   顶栏 logo 链接（当前语言的着陆 URL：默认语言 "/"，其余 "/<code>"；缺省 "/"）
 //   languages? 语言切换数据 [{ code, label, href, current }]（i18n 站点才有；见下方顶栏注释）
 //
@@ -49,7 +50,7 @@ import MpSidebar from "./mp-sidebar.marko";
     --mp-accent: #4493f8;
   }
 
-  /* ── 风格预设（themeOptions.style → sidebar.json → <html data-style>）──
+  /* ── 风格预设（theme.options.style → site.json → <html data-style>）──
      四家视觉近似，色值取自各自源码：vitepress theme-default vars.css
      （--vp-c-indigo-1 #3451b2）、starlight props.css（accent hsl(234,90%,60%)，
      暗色 hsl(224,100%,60%)）、nextra head.tsx（hue 212/204, sat 100, light 45/55；

@@ -1,12 +1,13 @@
 // markopack（Rspack）dev 入口 —— vite 插件 configureServer 逻辑的独立 watcher 移植。
 //
-// 与 Vite 路径（scripts/markopress-plugin.ts）的差异：
+// 与 Vite 路径（src/markopress-plugin.ts）的差异：
 //   - 失效不再走 Vite 模块图：md 编辑 → syncFile → 重写 .markopress/vcontent/ 文件 →
 //     Rspack 原生 watcher（文件在编译图内）触发重编译，markopack 的 done 钩子自动
 //     reload server bundle。slug 增/删 → generateRoutes() 产出 +page.marko 文件事件 →
 //     markopack 内置 watchRoutes（监听 routesDir）re-walk——零新代码。
-//   - 没有 Vite ws full-reload：浏览器需手动刷新（已知缺口，记入 perf 文档）。
-//   - content.config.ts 在项目根、不在集合 watchDirs 内：ROOT 单独加一个非递归 watcher。
+//   - 浏览器刷新由 markopack dev 自带：编译器干净重建后经 SSE（/__markopack_reload）
+//     广播 full-reload（首块 HTML 已注入 reload 客户端），无需手动刷新。
+//   - .markopress/config.ts 不在集合 watchDirs 内：单独加一个非递归 watcher 盯 .markopress/。
 import { existsSync, mkdirSync, readdirSync, statSync, watch, type FSWatcher } from "node:fs";
 import { join, resolve } from "node:path";
 import { dev } from "@markopack/rspack";
@@ -66,7 +67,7 @@ console.log(`[markopress] content watcher active: ${[...watchDirs].join(", ")}`)
 function startWatchers(): void {
   syncTrees();
   // .markopress 目录（非递归，只看直接子项）：config.ts 变更触发全量重建。
-  // 生成物写盘（sidebar.json/content.d.ts/entry.ts）也在这里产生事件——
+  // 生成物写盘（site.json/content.d.ts/entry.ts）也在这里产生事件——
   // 按文件名精确匹配过滤，成本忽略不计。不能盯单个文件：编辑器原子保存会
   // 替换 inode（fs.watch 文件级 wd 失明陷阱，见本文件头注）。
   watchers.add(
@@ -231,7 +232,7 @@ async function drain(): Promise<void> {
             }
             console.log(
               `[markopress] ${modules.written.length} content module(s) updated, ` +
-                `${modules.removed.length} removed — refresh browser to see changes`,
+                `${modules.removed.length} removed`,
             );
           }
         }
@@ -259,5 +260,5 @@ async function fullResync(): Promise<void> {
   await pluginsReady; // 新插件配置的数据产物先落盘，再让路由/模块重编译
   await writeContentModules();
   await generateRoutes();
-  console.log("[markopress] full content resync done — refresh browser to see changes");
+  console.log("[markopress] full content resync done");
 }

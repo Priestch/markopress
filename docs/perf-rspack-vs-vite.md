@@ -16,6 +16,9 @@ scripts/content-modules.ts 虚拟模块源码唯一来源（renderContentModule�
 scripts/perf-dev-probe.mjs dev 探针（启动/编辑/增/删时延 + 进程树峰值 RSS）
 ```
 
+（测量时引擎还在 `packages/site/scripts/`；现位于 `packages/engine/src/`——`rspack-shared.ts` /
+`rspack-dev.ts` / `rspack-build.ts` / `content-modules.ts`，探针脚本仍在 `packages/site/scripts/`。）
+
 - 依赖：`link:../markopack/packages/{rspack,adapter-static}`（未发版的热路由发现 `bcb23a9` 与 crawler 并发修复 `40e0d33` 必须本地直连）；devDeps 补 `@rspack/core` 与 **`@marko/runtime-tags`（pnpm 严格布局下 `.marko-run` 水合入口从根解析需要直接依赖，npm 扁平布局无此问题）**。
 - 虚拟模块映射：`virtual:mp/content/<c>/<id>` 经 `NormalModuleReplacementPlugin` 重写到 `.markopress/vcontent/<c>/<id>.js` 真实文件（write-if-changed）。失效链路：
   - md 编辑 → syncFile → 重写 vcontent 文件 → Rspack 原生 watcher（文件在编译图内）→ 重编译 → done 钩子 reload server bundle；
@@ -78,4 +81,5 @@ scripts/perf-dev-probe.mjs dev 探针（启动/编辑/增/删时延 + 进程树�
 
 - `rspack-watcher.md` §5 的迁移论断获得实测支撑：**「再生成 × re-walk」在 Rspack 侧不仅成立，而且把 vite 侧的 O(全站) re-walk 风暴变成 O(增量) 秒级**——5000 页站点的 dev 可用性质变（增删从 ~110s → 2~8s）。
 - build 快 14%、内存 +38%（6.3GB vs 4.5GB，61GB 机器无压力；小内存机器需注意）。
-- 死锁竞态、布局融合、SSG、resumability 在 Rspack 路径全部复验通过。迁移的剩余成本只剩：full-reload 补齐、preview 接线、source map 策略。
+- 死锁竞态、布局融合、SSG、resumability 在 Rspack 路径全部复验通过。迁移的剩余成本只剩：
+  full-reload 补齐、preview 接线、source map 策略。（测量当日结论——三项随后均已完成，见 §4 的 1–3 条。）

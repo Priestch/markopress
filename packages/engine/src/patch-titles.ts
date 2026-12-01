@@ -4,7 +4,7 @@
 // input）⇒ 页面标题只能在 SSG 产物上补：爬取完成后按 route→entry 映射替换 <title>
 // + 注入 <meta name="description">。框架内置（每站刚需，非可选插件）。
 //
-// 模板：themeOptions.titleTemplate（"%s" 占位），默认 "%s"；无 data.title 的页不碰
+// 模板：theme.options.titleTemplate（"%s" 占位），默认 "%s"；无 data.title 的页不碰
 // （保留主题渲染的站名标题）。dev 期不跑（显示站名——已知边界，记 CLAUDE.md）。
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -65,15 +65,16 @@ export function titleIndex(
   return byRoute;
 }
 
-/** 爬取完成后调用：遍历 dist HTML，按路由补 title/description。返回补写页数。 */
-export async function patchTitles(distRoot: string): Promise<number> {
-  // Vite 多环境构建下 closeBundle 每环境触发一次，早次调用时产物未落——静默跳过，
-  // 最终一次（爬取完成后）生效
-  if (!readdirSyncSafe(distRoot)) return 0;
-  const { store, config, theme } = await ensureSynced();
-  const template = theme.options.titleTemplate ?? "%s";
-  const byRoute = titleIndex(config, (name) => store.values(name));
-
+/**
+ * 遍历 dist HTML，按路由补 title/description（纯文件操作；patchTitles 取数后调用，导出供测试）。
+ * 返回补写页数。description 的去重只看 <head>：正文里出现 name="description"（讲 SEO 的
+ * 文档页的代码示例就会）不是已有标签——按整份 HTML 判会把这类页的描述弄丢。
+ */
+export function patchHtmlFiles(
+  distRoot: string,
+  template: string,
+  byRoute: Map<string, { title?: string; description?: string }>,
+): number {
   let patched = 0;
   const files: Array<string> = [];
   walkHtml(distRoot, distRoot, files);
@@ -85,7 +86,9 @@ export async function patchTitles(distRoot: string): Promise<number> {
     const title = escapeHtml(template.replace("%s", hit.title));
     if (!html.includes("<title>")) continue;
     html = html.replace(/<title>[^<]*<\/title>/, `<title>${title}</title>`);
-    if (hit.description && !html.includes('name="description"')) {
+    const headEnd = html.indexOf("</head>");
+    const head = headEnd === -1 ? html : html.slice(0, headEnd);
+    if (hit.description && !head.includes('name="description"')) {
       html = html.replace(
         /<\/title>/,
         `</title>\n  <meta name="description" content="${escapeHtml(hit.description)}">`,
@@ -95,4 +98,15 @@ export async function patchTitles(distRoot: string): Promise<number> {
     patched++;
   }
   return patched;
+}
+
+/** 爬取完成后调用：遍历 dist HTML，按路由补 title/description。返回补写页数。 */
+export async function patchTitles(distRoot: string): Promise<number> {
+  // Vite 多环境构建下 closeBundle 每环境触发一次，早次调用时产物未落——静默跳过，
+  // 最终一次（爬取完成后）生效
+  if (!readdirSyncSafe(distRoot)) return 0;
+  const { store, config, theme } = await ensureSynced();
+  const template = theme.options.titleTemplate ?? "%s";
+  const byRoute = titleIndex(config, (name) => store.values(name));
+  return patchHtmlFiles(distRoot, template, byRoute);
 }

@@ -1,10 +1,10 @@
-// 内容层装配单例：加载 content.config.ts → 装配 store/meta → 同步 → 生成类型。
-// vite 插件与 gen-routes CLI 共用；同进程只装配一次，resetSynced 供 config 文件变更时重建。
+// 内容层装配单例：加载 .markopress/config.ts → 装配 store/meta → 同步 → 生成类型。
+// markopack 两路入口与 gen-routes CLI 共用；同进程只装配一次，resetSynced 供 config 文件变更时重建。
 //
 // 全链路跑在 Node 原生 type stripping（≥22.18）上：workspace 包以 TS 源码分发
 // （erasableSyntaxOnly + .ts 后缀 import），无需任何构建步骤。
 //
-// 插件装配（docs/plugin-design.md）：markopress.config.ts 与 content.config.ts 一起加载，
+// 插件装配（docs/plugin-design.md）：.markopress/config.ts 一个文件同时带 collections 与管线配置，
 // 注册面（entryTypes）在 sync 前合并；全量 contentSynced 经进程级单飞链后台执行
 // （build 等待、dev 不阻塞 ready——等待策略由调用方决定，见 rspack-shared/markopress-plugin）。
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -48,6 +48,7 @@ import {
   type ImagesConfig,
   normalizeImagesConfig,
   type ImagesSettings,
+  normalizeLang,
   writePluginData,
   pluginCtxFor,
 } from "./plugins.ts";
@@ -100,6 +101,8 @@ export interface SyncedContent {
   images: ImagesSettings;
   /** 多语言设置（config.i18n 归一化；undefined = 未声明——零配置路径） */
   i18n: I18nSettings | undefined;
+  /** 站点语言（config.lang；仅单语言站——声明 i18n 时每页 lang = locale code，这里为 undefined） */
+  lang: string | undefined;
   /** 集合名 → 语言归属（i18n 集合展开的产物；未声明 i18n = 空表）——gen-routes 分语言建树 / 配对表的依据 */
   collectionLocales: Map<string, CollectionLocale>;
   /** SSG 显式页面清单（config.ssg 透传；仅 rspack-build 消费——参数路由枚举） */
@@ -257,8 +260,10 @@ async function setup(): Promise<SyncedContent> {
     collections: expanded.collections,
     digest: configDigest,
   };
-  // plugins 归一化：覆盖配置（perf/blog spike）可以不带插件键
-  const pressConfig: MarkoPressConfig = { ...merged, collections: undefined, plugins: merged.plugins ?? [] };
+  // plugins 归一化：config.plugins 类型可选（零配置路径不必写 plugins: []），装配层补成数组，
+  // 下游（SyncedContent.plugins / 注册面合并 / 槽位校验 / contentSynced）不再判空
+  const plugins = merged.plugins ?? [];
+  const pressConfig: MarkoPressConfig = { ...merged, collections: undefined, plugins };
   // 字面量密钥 fail fast（strapi-loader-design §7）——在一切网络/装载之前
   assertNoLiteralSecrets(CONFIG_FILE);
   writeConventions();
@@ -269,7 +274,7 @@ async function setup(): Promise<SyncedContent> {
   const syncer = new ContentSyncer({
     store,
     meta,
-    entryTypes: [markdownEntryType, ...(pressConfig.plugins ?? []).flatMap((p) => p.entryTypes ?? [])],
+    entryTypes: [markdownEntryType, ...plugins.flatMap((p) => p.entryTypes ?? [])],
     version,
   });
   await syncer.sync(config);
@@ -303,10 +308,10 @@ async function setup(): Promise<SyncedContent> {
 
   const renderer = createMarkdownRenderer(pressConfig.markdown);
   const theme = resolveTheme(pressConfig);
-  validateNamespace(pressConfig.plugins, theme, COMPONENTS_DIR);
+  validateNamespace(plugins, theme, COMPONENTS_DIR);
   // 插件静态数据落盘（write-if-changed）：装配期一次，先于任何编译——插件 UI tag
   // 静态 import 这些模块，文件必须已存在（setData 的产物担不了：dev 下走后台链）
-  for (const plugin of pressConfig.plugins) {
+  for (const plugin of plugins) {
     for (const [name, value] of Object.entries(plugin.staticData ?? {})) {
       await writePluginData(name, value, plugin.name);
     }
@@ -319,7 +324,8 @@ async function setup(): Promise<SyncedContent> {
     render: (entry) => renderEntry(entry, renderer),
     // urlOf = 三件内置（rss/sitemap/search）URL 的单一出口：route.prefix 在此拼前
     // （远端 loader 同样受益——prefix 是 config 层路由关切，与 loader 是谁无关）；
-    // route: false 的集合返回 null——调用方跳过（无 URL 的聚合条目没有意义）
+    // route: false 的集合返回 null——调用方跳过（无 URL 的聚合条目没有意义）；
+    // 404 不在此拦（entry 的 URL 是真实的）——rss/search 按消费方语义各自排除
     urlOf: (collection, id) => {
       const route = config.collections[collection]?.route;
       if (route === false) return null;
@@ -333,7 +339,7 @@ async function setup(): Promise<SyncedContent> {
   // 全量 contentSynced：后台链（同插件串行；dev 失败逐插件日志降级——不阻塞 setup，
   // build 失败 reject——由 await pluginsReady 的调用方上抛，见 plugins.ts runContentSynced）。
   // build 调用方 await pluginsReady（rspack-shared prepare / vite build 的 config 钩子）。
-  const pluginsReady = enqueueContentSynced(pressConfig.plugins, pluginCtx, undefined);
+  const pluginsReady = enqueueContentSynced(plugins, pluginCtx, undefined);
 
   // 图片管线 v2 设置落盘（write-if-changed）：server bundle 里的 <mp-image> 组件走
   // 叶子层（images.ts），不能 import 本模块（ensureSynced 会把内容层拖进 bundle）——
@@ -356,7 +362,7 @@ async function setup(): Promise<SyncedContent> {
     syncer,
     config,
     renderer,
-    plugins: pressConfig.plugins,
+    plugins,
     pluginCtx,
     theme,
     head: [
@@ -373,6 +379,8 @@ async function setup(): Promise<SyncedContent> {
     dev: pressConfig.dev,
     images,
     i18n,
+    // 单语言站的 <html lang>；声明 i18n 时忽略（每页 lang = locale code，buildSiteData 分语言给）
+    lang: i18n ? undefined : normalizeLang(merged.lang),
     collectionLocales: expanded.locales,
     ssg: pressConfig.ssg,
     pluginsReady,

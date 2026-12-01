@@ -123,8 +123,9 @@ marko-run 0.11.13 dev server 的竞态死锁（新增 page + 修改 layout 同�
       +layout.marko         ← 主题外壳从根迁入——只包集合派生页
       <id>+page.marko …     ← 全部派生内容页（平铺命名不变；相对 import 深度 +1）
     _pages/
-      <user>+page.marko     ← 用户页，默认裸；要外壳 = 页内显式 import 主题
-                              Layout（opt-in，与显式 import mp-page 同规则）
+      <user>+page.marko     ← 用户页，默认裸；要外壳 = 页面文件 export const mpLayout = true
+                              （主题 Layout + 插件槽位，0.5.0 F1；或 "./shell.marko" 自定义壳），
+                              旧办法「页内显式 import 主题 Layout」仍然可用
   ```
 
 - 效果：外壳从「焊死」变「按页可选」——派生页默认有，用户页默认无、显式 opt-in。

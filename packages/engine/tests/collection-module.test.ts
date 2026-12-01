@@ -1,11 +1,12 @@
 // 集合级数据模块（virtual:mp/collection/<name>，strapi-loader-design §6）：
 // 源码形状（client-safe——聚合 meta 模块而非内容模块，html 正文不进 client 图）
-// + 内置三件对 route:false 集合（urlOf=null）的跳过。
+// + 内置件对 404 根特例的消费方级排除（urlOf 如实返回 /404）。
 import { describe, expect, it, vi } from "vitest";
 import { renderCollectionModule } from "../src/content-modules.ts";
 import { rss } from "../src/builtins/rss.ts";
 import { search } from "../src/builtins/search.ts";
 import type { DataEntry } from "../src/content/index.ts";
+import { routeFor, routeIdFor } from "../src/plugins.ts";
 
 const entry = (id: string, slug = id): DataEntry => ({ id, slug, data: {} }) as DataEntry;
 
@@ -73,5 +74,36 @@ describe("route:false 集合在 rss/search 的跳过（urlOf=null）", () => {
     await search().contentSynced!(ctx as never);
     expect(render).toHaveBeenCalledTimes(2); // 只有 docs 的两条
     expect(JSON.stringify(written.search)).not.toContain("changelog/42");
+  });
+});
+
+/** 404 根特例：store 里有它（生成 +404.marko 要用），urlOf 如实返回 /404——排除是消费方语义 */
+function makeCtxWith404() {
+  const written: Record<string, unknown> = {};
+  const render = vi.fn(async () => ({ segments: [{ type: "html", html: "<p>正文</p>" }] }));
+  const ctx = {
+    config: { collections: { docs: {} } },
+    store: {
+      values: () => [
+        { id: "index", slug: "index", data: { title: "Home" } },
+        { id: "404", slug: "404", data: { title: "Not Found" } },
+      ],
+    },
+    // 与 content.ts 的内联 urlOf 同式（route:false → null 那支这里用不到）
+    urlOf: (collection: string, id: string) => routeFor(routeIdFor(undefined, id)),
+    render,
+    setData: async (name: string, value: unknown) => {
+      written[name] = value;
+    },
+  };
+  return { ctx, written, render };
+}
+
+describe("404 页不进搜索索引（rss/sitemap 的同款排除见各自测试）", () => {
+  it("search：404 不建索引（渲染也被跳过）", async () => {
+    const { ctx, written, render } = makeCtxWith404();
+    await search().contentSynced!(ctx as never);
+    expect(render).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(written.search)).not.toContain("docs/404");
   });
 });
