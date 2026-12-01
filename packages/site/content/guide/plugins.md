@@ -123,6 +123,7 @@ plugins: [builtAt()],
 | `routes(ctx)` | Once at startup | Endpoints: `{ path, handlerModule, verbs }` |
 | `staticData` | Once at startup | Data modules that exist before compilation |
 | `contentSynced(ctx, changed?)` | After every content sync, in the background | Data derived from the content as a whole — aggregates, indexes, feeds. Results are written with `ctx.setData(name, value)` |
+| `routesGenerated(ctx, routes)` | After the route table is finalized: once per build, and in development whenever routes are regenerated | Data derived from the site's full list of routes — the `sitemap` plugin builds its URL set here |
 | `transformBody(body, entry, ctx)` | When an entry is rendered | Changing an entry's Markdown before it is parsed |
 | `pageData(entry, ctx)` | When an entry is rendered | Extra fields, merged into the entry's `data` |
 | `slots` | Once at startup | Names of the `mp-*` tags the plugin offers to themes, such as `["mp-search"]` |
@@ -153,6 +154,7 @@ pageData: async (entry) => ({ source: entry.filePath }),
 
 - `setData` is the counterpart of `staticData` for data that depends on content. It writes during the sync, which in development runs in the background — so import such a module dynamically (`await import("virtual:mp/plugin/stats")`) or in a handler, never statically from a tag that renders on first load.
 - `transformBody` and `pageData` run once per entry and content change; their results are cached until the entry changes. `transformBody` receives the Markdown after frontmatter is stripped, and its output is what the page renders. `ctx.render` does **not** apply it — the search index, for instance, sees the original Markdown.
+- `routesGenerated` receives the final route table as its second argument, one `{ path, origin, collection? }` per route. `origin` is `"collection"` for Markdown pages, `"user"` for pages in `pages/` and `"plugin"` for endpoints; a route with a parameter arrives as its pattern, such as `/blog/$slug`. Results are written with `ctx.setData`, as with `contentSynced`.
 - `pageData` fields are merged over the frontmatter, so a key of the same name replaces it. Pages and components read them through the collection's data module — `virtual:mp/collection/docs` exports each entry's `data` with these fields included.
 
 `getCollection` and `getEntry` from `markopress/content` work inside every hook of this table: hooks run in the process that loads the config. They fail in pages, which run elsewhere — pages use the `virtual:` modules instead ([Custom pages](/guide/custom-pages#reading-content-in-a-page)).

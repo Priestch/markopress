@@ -123,6 +123,7 @@ plugins: [builtAt()],
 | `routes(ctx)` | 启动时一次 | 端点：`{ path, handlerModule, verbs }` |
 | `staticData` | 启动时一次 | 编译前就已存在的数据模块 |
 | `contentSynced(ctx, changed?)` | 每次内容同步之后，在后台 | 从整体内容推导的数据——聚合、索引、订阅源。结果用 `ctx.setData(name, value)` 写入 |
+| `routesGenerated(ctx, routes)` | 路由表定稿之后：构建时一次；开发时每次重新生成路由 | 从站点的完整路由清单推导的数据——`sitemap` 插件在这里生成它的 URL 集 |
 | `transformBody(body, entry, ctx)` | 渲染某条内容时 | 在解析之前修改它的 Markdown |
 | `pageData(entry, ctx)` | 渲染某条内容时 | 额外字段，合并进该内容的 `data` |
 | `slots` | 启动时一次 | 插件提供给主题的 `mp-*` 标签名，例如 `["mp-search"]` |
@@ -153,6 +154,7 @@ pageData: async (entry) => ({ source: entry.filePath }),
 
 - `setData` 是 `staticData` 的对应物，用于依赖内容的数据。它在同步期间写入，而开发期同步在后台进行——所以这类模块要动态 import（`await import("virtual:mp/plugin/stats")`）或在 handler 里 import，绝不要在首屏就渲染的标签里静态 import。
 - `transformBody` 和 `pageData` 对每条内容的每次变化运行一次；结果会缓存到内容再次变化。`transformBody` 收到的 Markdown 已去掉 frontmatter，它的输出就是页面渲染的内容。`ctx.render` **不会**应用它——例如搜索索引看到的是原始 Markdown。
+- `routesGenerated` 的第二个参数是定稿的路由表，每个路由一项 `{ path, origin, collection? }`。`origin` 对 Markdown 页面是 `"collection"`，对 `pages/` 里的页面是 `"user"`，对端点是 `"plugin"`；带参数的路由给出的是模式串，例如 `/blog/$slug`。结果与 `contentSynced` 一样用 `ctx.setData` 写入。
 - `pageData` 的字段合并到 frontmatter 之上，同名的键会覆盖它。页面和组件通过集合的数据模块读取它们——`virtual:mp/collection/docs` 导出的每条内容的 `data` 已包含这些字段。
 
 `markopress/content` 的 `getCollection` 和 `getEntry` 在上表的每个钩子里都能用：钩子运行在加载配置的那个进程里。它们在页面中会失败，页面在别处运行——页面请使用 `virtual:` 模块（[自定义页面](/zh/guide/custom-pages)）。

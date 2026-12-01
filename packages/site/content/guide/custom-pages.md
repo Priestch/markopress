@@ -107,6 +107,6 @@ Each file is rendered for its own URL, so a page that uses the theme shell passe
 
 ## What pages don't get
 
-Custom pages are outside the content layer, so they are not in the sidebar, the search index, the RSS feed or the sitemap. Link to them from a Markdown page. A page that uses the theme shell gets the site name as its `<title>`; page titles from frontmatter apply to Markdown pages only.
+Custom pages are outside the content layer, so they are not in the sidebar, the search index or the RSS feed. The sitemap does list them. Link to them from a Markdown page. A page that uses the theme shell gets the site name as its `<title>`; page titles from frontmatter apply to Markdown pages only.
 
 The build renders every URL it can reach by following links. Content that lives at URLs which are not linked anywhere needs those URLs listed in [`ssg.urls`](/guide/configuration#ssg).

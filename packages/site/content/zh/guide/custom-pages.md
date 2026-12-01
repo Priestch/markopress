@@ -107,6 +107,6 @@ server import { entries } from "virtual:mp/collection-content/docs";
 
 ## 页面得不到的东西
 
-自定义页面在内容层之外，所以不在侧边栏、搜索索引、RSS 订阅源和 sitemap 里。请从 Markdown 页面链接过去。使用主题外壳的页面，`<title>` 是站点名；来自 frontmatter 的页面标题只对 Markdown 页面生效。
+自定义页面在内容层之外，所以不在侧边栏、搜索索引和 RSS 订阅源里，但会出现在 sitemap 中。请从 Markdown 页面链接过去。使用主题外壳的页面，`<title>` 是站点名；来自 frontmatter 的页面标题只对 Markdown 页面生效。
 
 构建会顺着链接渲染它能到达的每个 URL。位于没有任何链接指向的 URL 上的内容，需要把这些 URL 列进 [`ssg.urls`](/zh/guide/configuration)。

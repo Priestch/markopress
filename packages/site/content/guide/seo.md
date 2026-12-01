@@ -64,7 +64,7 @@ import { sitemap } from "markopress";
 plugins: [sitemap({ site: "https://example.com" })],
 ```
 
-- `/sitemap.xml` lists every page of every collection, in every language. Entries without a URL (`route: false`) and the 404 page are left out. Pages in `pages/` are not part of a collection and are not listed.
+- `/sitemap.xml` lists every page of the site in every language — Markdown pages and pages in `pages/` alike. Left out are the 404 page, entries without a URL (`route: false`), routes with a parameter, and plugin endpoints such as `/rss.xml`.
 - `/robots.txt` allows everything and points at the sitemap:
 
 ```text

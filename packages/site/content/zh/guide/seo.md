@@ -64,7 +64,7 @@ import { sitemap } from "markopress";
 plugins: [sitemap({ site: "https://example.com" })],
 ```
 
-- `/sitemap.xml` 列出每个集合的每个页面，涵盖所有语言。没有 URL 的内容（`route: false`）和 404 页面不在其中。`pages/` 里的页面不属于任何集合，也不会被列出。
+- `/sitemap.xml` 列出站点的每个页面，涵盖所有语言——Markdown 页面和 `pages/` 里的页面都在其中。不在其中的有 404 页面、没有 URL 的内容（`route: false`）、带参数的路由，以及 `/rss.xml` 这类插件端点。
 - `/robots.txt` 允许一切并指向 sitemap：
 
 ```text
