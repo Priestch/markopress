@@ -4,15 +4,25 @@
 // 生成树：`pages/about.marko` → `.markopress/routes/_pages/about+page.marko`，包装只
 // 显式 import 用户真身（与生成器显式 import 主题组件同一模式），用户文件原地不动：
 //   ① 页内相对 import 按真实位置解析（拷贝会断深度、symlink 三重兼容坑）；
-//   ② 改页面内容 = 模块图失效，routes 目录零文件事件（死锁面最小）；
+//   ② 改页面内容 = 模块图失效，routes 目录零文件事件（死锁面最小）；唯一例外是
+//      改 mpLayout 导出——dev 批末 generateRoutes 重读源码重写包装，单个 _pages/
+//      文件事件，与增/删同类（已验证安全的事件类别）；
 //   ③ taglib 按模板真实位置就近发现；包装是 .marko→.marko 闭包，hydrate 语义不变。
 // 增/删/改名 = 单个包装文件事件 → markopack watchRoutes 进程内增量 re-walk。
 //
 // 命名约束（v1，fail fast）：`[`（动态段——SSG 爬虫不覆盖）、`+` 前缀（marko-run
 // 保留角色名，组 layout 属 4.4-b 禁区）、`_` 前缀（pathless 语义对用户是惊喜）、
 // 文件名含 `.`（marko-run 扁平路由的段分隔符——嵌套请用目录）。
+//
+// mpLayout（F1 临时方案，2026-11-30）：页面文件 `export const mpLayout = <字面量>`
+// 控制包装形态——true = 主题默认外壳（导航/侧边栏/插件槽位，与 _content 同款）；
+// false / 不写 = 裸页（现状默认）；"./shell.marko" = 自定义壳（相对页面文件，插件
+// 槽位照接）。保留规则：`mp` 开头的导出为引擎保留。gen 期静态读取源码（不执行
+// 页面代码），非法写法 fail fast。
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { join, relative } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { type ThemeRef, slotBodyLines, themeLayoutParts } from "./layout-shape.ts";
+import type { I18nSettings } from "./plugins.ts";
 
 /** 已被其它来源占用的路由：route → 来源描述（撞车报错指明双方） */
 export type TakenRoutes = Map<string, string>;
@@ -77,10 +87,181 @@ function validateSegment(stem: string, rel: string): void {
   }
 }
 
-/** 薄包装源码：只显式 import 用户真身 + 透传输入（params/query 等经 spread 转发） */
-export function userPageWrapperSource(userFile: string, wrapperDir: string): string {
-  const ref = relative(wrapperDir, userFile).replaceAll("\\", "/");
-  return `import Page from "${ref}"\n\n<Page ...input/>\n`;
+/** mpLayout 配置值：true = 主题默认外壳；字符串 = 自定义壳路径（相对页面文件） */
+export type MpLayoutValue = boolean | string;
+
+/** 页面源码注释剥离（跨行块注释 + 行注释；字符串内容保留——"https://…" 里的 //
+ *  不是注释）。仅服务 mpLayout 行扫描：模板字符串（反引号）内容**清空**——跨行
+ *  字符串里的示例代码字样（文档页放 `export const mpLayout = true` 示例）不能
+ *  误当真配置；配置值只认单双引号字面量，反引号内容本就不需要。换行保形——
+ *  块注释折成等行数空行，行锚定不受影响。 */
+function stripJsComments(source: string): string {
+  const out: Array<string> = [];
+  let mode: "code" | "line" | "block" | "'" | '"' | "`" = "code";
+  for (let i = 0; i < source.length; i++) {
+    const c = source[i]!;
+    const n = source[i + 1];
+    if (mode === "block") {
+      if (c === "*" && n === "/") {
+        mode = "code";
+        i++;
+      } else if (c === "\n") out.push("\n");
+      continue;
+    }
+    if (mode === "line") {
+      if (c === "\n") {
+        mode = "code";
+        out.push("\n");
+      }
+      continue;
+    }
+    if (mode === "`") {
+      if (c === "\\") {
+        i++;
+      } else if (c === "`") {
+        mode = "code";
+      } else if (c === "\n") {
+        out.push("\n"); // 行结构保形，内容丢弃
+      }
+      continue;
+    }
+    if (mode === "'" || mode === '"') {
+      out.push(c); // 单行字符串：内容保留（配置值本体）；合法源码不含跨行
+      if (c === "\\") {
+        out.push(n ?? "");
+        i++;
+      } else if (c === mode || c === "\n") {
+        mode = "code"; // 引号闭合；跨行是非法源码，保守回 code
+      }
+      continue;
+    }
+    if (c === "/" && n === "/") {
+      mode = "line";
+      i++;
+      continue;
+    }
+    if (c === "/" && n === "*") {
+      mode = "block";
+      i++;
+      continue;
+    }
+    if (c === "'" || c === '"' || c === "`") {
+      mode = c;
+      if (c !== "`") out.push(c);
+      continue;
+    }
+    out.push(c);
+  }
+  return out.join("");
+}
+
+/** 自定义壳路径校验（fail fast，报错带 display 名与改法） */
+function validateShellPath(path: string, userFile: string, display: string, pagesDir: string): void {
+  if (!path.endsWith(".marko")) {
+    throw new Error(`[markopress] ${display}: mpLayout 路径必须是 .marko 文件——当前："${path}"`);
+  }
+  const target = resolve(dirname(userFile), path);
+  if (!existsSync(target)) {
+    throw new Error(
+      `[markopress] ${display}: mpLayout 指向的文件不存在："${path}"（相对页面文件解析为 ${target}）`,
+    );
+  }
+  // 壳放 pages/ 内会被 scanUserPages 当成页面——多产一条路由还进 sitemap；指到
+  // .markopress/components/ 或 pages/ 之外的任意位置
+  const relToPages = relative(pagesDir, target);
+  if (!relToPages.startsWith("..") && !isAbsolute(relToPages)) {
+    throw new Error(
+      `[markopress] ${display}: mpLayout 指向的 "${path}" 在 pages/ 内——会被当成页面产出多余路由；移到 .markopress/components/ 或 pages/ 之外`,
+    );
+  }
+}
+
+/** 读页面的 `export const mpLayout = <字面量>`（引擎保留名）。gen 期静态读取、
+ *  不执行页面代码——只认 true / false / "./shell.marko" 字符串字面量，其余（变量、
+ *  模板串、import 进来的值）fail fast：与其静默当裸页，不如大声报错。列 0 锚定
+ *  （Marko 编译器拒收缩进的顶层 export——实测）；注释掉的配置（行注释 / 跨行块
+ *  注释）与模板串里的示例字样不生效。undefined = 未声明（语义同 false，区分只为
+ *  可读性）。导出供测试。 */
+export function readMpLayout(
+  userFile: string,
+  display: string,
+  pagesDir: string,
+): MpLayoutValue | undefined {
+  const source = stripJsComments(readFileSync(userFile, "utf-8"));
+  for (const raw of source.split("\n")) {
+    const m = /^export[ \t]+(const|let|var)[ \t]+mpLayout[ \t]*=[ \t]*(.*?)[ \t]*;?[ \t]*$/.exec(raw);
+    if (!m) continue;
+    if (m[1] !== "const") {
+      throw new Error(`[markopress] ${display}: export ${m[1]} mpLayout——配置必须用 const（gen 期静态读取，不接受重新赋值的绑定）`);
+    }
+    const value = m[2]!.trim();
+    if (value === "true") return true;
+    if (value === "false") return false;
+    const str = /^("[^"]*"|'[^']*')$/.exec(value);
+    if (str) {
+      const path = str[0]!.slice(1, -1);
+      validateShellPath(path, userFile, display, pagesDir);
+      return path;
+    }
+    throw new Error(
+      `[markopress] ${display}: export const mpLayout 只认字面量 true / false / "./shell.marko"（gen 期静态读取源码，不执行代码）——当前值：${value}`,
+    );
+  }
+  return undefined;
+}
+
+/** mpLayout opt-in 包装的生成选项（gen-routes 装配侧传入）。genDir = .markopress
+ *  生成区根（site.json/i18n.js 所在；包装的 wrapperDir 深度随落点不同——404 在
+ *  routes 根、其余在 _pages/——不能从 wrapperDir 反推，显式传） */
+export interface UserWrapperOptions {
+  theme: ThemeRef;
+  /** 插件功能槽位（gen-routes 攒的 pluginSlots） */
+  slots: Array<string>;
+  genDir: string;
+  i18n?: I18nSettings;
+}
+
+/** 薄包装源码（三形态）：默认 / 显式 false = 纯透传（routes 目录零事件的原始形态）；
+ *  mpLayout = true = 主题外壳（layout-shape 唯一事实源，含插件槽位接线）；字符串 =
+ *  用户自定义壳（插件槽位照接——壳声明了 <@search> 才消费，未声明即无害 input）。
+ *  layout 由 readMpLayout 预解析传入（失败批零写入）。导出供测试。 */
+export function userPageWrapperSource(
+  userFile: string,
+  wrapperDir: string,
+  layout: MpLayoutValue | undefined,
+  options: UserWrapperOptions,
+): string {
+  const pageRef = relative(wrapperDir, userFile).replaceAll("\\", "/");
+  if (layout === undefined || layout === false) {
+    return `import Page from "${pageRef}"\n\n<Page ...input/>\n`;
+  }
+  if (layout === true) {
+    const parts = themeLayoutParts(options.theme, wrapperDir, options.genDir, options.i18n, "body");
+    return [
+      `import Page from "${pageRef}"`,
+      parts.siteImport,
+      ...(parts.i18nImport ? [parts.i18nImport] : []),
+      parts.layoutImport,
+      ``,
+      ...parts.prelude,
+      parts.open,
+      `  <Page ...input/>`,
+      ...slotBodyLines(options.slots),
+      parts.close,
+      ``,
+    ].join("\n");
+  }
+  const shellRef = relative(wrapperDir, resolve(dirname(userFile), layout)).replaceAll("\\", "/");
+  return [
+    `import Page from "${pageRef}"`,
+    `import Layout from "${shellRef}"`,
+    ``,
+    `<Layout>`,
+    `  <Page ...input/>`,
+    ...slotBodyLines(options.slots),
+    `</Layout>`,
+    ``,
+  ].join("\n");
 }
 
 /** Write only when content differs, so no-op regenerations don't churn the watcher.
@@ -103,15 +284,28 @@ export interface MergeResult {
 }
 
 /**
- * 全量 merge：扫描 pages/ → 撞车校验（对 taken）→ write-if-changed 包装 → _pages/
- * 按用户目录镜像差集清理（用户删源 ⇒ 包装失配被清；pages/ 空 ⇒ _pages/ 整目录消失）。
- * 幂等：无变化批次零写入（watcher 零事件）。
+ * 全量 merge：扫描 pages/ → mpLayout 解析（前置——非法配置批零写入）→ 撞车校验
+ * （对 taken）→ write-if-changed 包装 → _pages/ 按用户目录镜像差集清理（用户删源
+ * ⇒ 包装失配被清；pages/ 空 ⇒ _pages/ 整目录消失）。
+ * 幂等：无变化批次零写入（watcher 零事件）。改页面里的 mpLayout = dev 批末
+ * generateRoutes 重读源码、包装按需重写（单个 _pages/ 文件事件，与增/删同类）。
  */
-export function mergeUserPages(pagesDir: string, routesDir: string, taken: TakenRoutes): MergeResult {
+export function mergeUserPages(
+  pagesDir: string,
+  routesDir: string,
+  taken: TakenRoutes,
+  options: UserWrapperOptions,
+): MergeResult {
   const pages = scanUserPages(pagesDir);
   const wrapperDir = join(routesDir, "_pages");
   const written: Array<string> = [];
   const removed: Array<string> = [];
+
+  // mpLayout 解析前置（含自定义壳路径校验）：任何 fail fast 发生在写入之前
+  const layoutOf = new Map<string, MpLayoutValue | undefined>();
+  for (const page of pages) {
+    layoutOf.set(page.rel, readMpLayout(join(pagesDir, page.rel), `pages/${page.rel}`, pagesDir));
+  }
 
   // 撞车 fail fast（§4.6）：不做优先级遮蔽——隐式遮蔽的站行为不可推理
   for (const page of pages) {
@@ -134,7 +328,8 @@ export function mergeUserPages(pagesDir: string, routesDir: string, taken: Taken
     for (const page of pages) {
       const source = join(pagesDir, page.rel);
       const targetDir = page.file === notFoundFile ? routesDir : wrapperDir;
-      if (writeIfChanged(join(targetDir, page.file), userPageWrapperSource(source, targetDir))) {
+      const wrapper = userPageWrapperSource(source, targetDir, layoutOf.get(page.rel), options);
+      if (writeIfChanged(join(targetDir, page.file), wrapper)) {
         written.push(page.file === notFoundFile ? page.file : `_pages/${page.file}`);
       }
     }
