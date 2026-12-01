@@ -51,11 +51,12 @@ export default defineMarkoPressConfig({
   markdown: {
     shiki: { themes: { light: "github-light", dark: "github-dark" } },
   },
-  // TODO(上线): sitemap / rss 的 site 目前是占位域名，发布官网前替换为真实域名
+  // 站点源站 = GitHub Pages 用户站（priestch.github.io）。sitemap / rss 要绝对 URL，
+  // 换正式自定义域名时改这两处即可（ deploying 指南：无子路径 base，只能域根）。
   plugins: [
-    sitemap({ site: "https://markopress.example.com" }),
+    sitemap({ site: "https://priestch.github.io" }),
     rss({
-      site: "https://markopress.example.com",
+      site: "https://priestch.github.io",
       title: "markopress",
       description: "markopress documentation",
     }),
