@@ -1,26 +1,26 @@
-# @markopress/content — Agent 指南
+# 内容层（`src/content/`）— Agent 指南
 
-> 本包是 markopress 内容层的核心：**契约 + store**。这份文件是给在本目录工作的 agent（或未来的你）的自足背景——为什么长这样、抄哪里、抄什么、不抄什么、做到什么程度算完成。整体路线图见仓库 `docs/background.md`（D4 是本包的决策出处）。
+> 本目录是 markopress 内容层的核心：**契约 + store**（引擎包 `markopress` = `packages/engine` 的子树；原独立包 `@markopress/content` 于 2026-10-29 并入）。这份文件是给在本目录工作的 agent（或未来的你）的自足背景——为什么长这样、抄哪里、抄什么、不抄什么、做到什么程度算完成。整体路线图见仓库 `docs/background.md`（D4 是本包的决策出处）。
 
 ## 这个包是什么 / 不是什么
 
-**是**：loader 契约、per-collection store、digest 增量与失效、zod 入口校验、类型生成、同步编排、通用 glob loader。
+**是**：loader 契约、per-collection store、digest 增量与失效、zod 入口校验、类型生成、同步编排、通用 glob loader、Strapi REST loader。
 
 **不是**（这些边界是刻意的，别「顺手」搬进来）：
 
-- ❌ 不含 markdown 知识 —— frontmatter 语法、md→HTML 都在 `packages/markdown`（第二步）。本包只认 `body` 源文本 + `contentType` 标记。
-- ❌ 不含 Vite / marko / @marko/run 集成 —— 虚拟模块、gen-routes 绑定在 app（未来抽 `@markopress/core`）。
-- ❌ 不做查询引擎、集合间关联、i18n、图片服务 —— Astro 有，我们 YAGNI。
-- **依赖红线：`package.json` 不得出现 vite、marko、@marko/run**（审计是验收项，`tests/audit.test.ts` 锁死）。允许：zod（v4）、devalue、hash 库（xxhash-wasm）、tinyglobby（glob loader 的扫描引擎，与 Astro 同款——负向模式/dotfile/extglob 语义是上游踩坑换来的）、vitest（dev）。
+- ❌ 不含 markdown 知识 —— frontmatter 语法、md→HTML 都在 `src/markdown/`。本包只认 `body` 源文本 + `contentType` 标记。
+- ❌ 不含 Vite / marko / @marko/run 集成 —— 虚拟模块、gen-routes 绑在引擎装配层（`src/content.ts` / `src/gen-routes.ts`；v0.1.0 起单包发布，不再拆 `@markopress/core`）。
+- ❌ 不做查询引擎、集合间关联、图片服务。**i18n 也不进本层**——站点级多语言由装配层做集合展开（`src/i18n.ts`，`docs/i18n-design.md`），本层只看到「多出来的集合」。
+- **import 红线：本子树不得 import vite / marko / @marko/run / 引擎装配层**（`tests/content/audit.test.ts` 锁的是**实际 import**，不是 package.json——引擎包整体的 devDeps 有 vite、deps 有 `@marko/compiler`）。允许：zod（v4）、devalue、hash 库（xxhash-wasm）、tinyglobby（glob loader 的扫描引擎，与 Astro 同款——负向模式/dotfile/extglob 语义是上游踩坑换来的）、vitest（dev）。
 
 ## 背景：content-first 决策（为什么有这个包）
 
 markopress 的内核以 **content** 为基础，markdown 只是 content 的一种产生方式。markdown 在架构里是**两个正交的可插拔点**，不是一个「md 管线」：
 
-1. **一种 loader**（数据从哪来：`glob()` 扫本地文件；未来 `wp()` 打 API/数据库）；
-2. **一种 renderer**（`text/markdown` → HTML/segments，按 contentType 注册，属 `packages/markdown`）。
+1. **一种 loader**（数据从哪来：`glob()` 扫本地文件、`strapi()` 打 Strapi REST；WordPress 等 = 自定义 loader，`defineLoader`，`docs/custom-loaders.md`）；
+2. **一种 renderer**（`text/markdown` → HTML/segments，按 contentType 注册，属 `src/markdown/`）。
 
-这样 Phase 3 接 WordPress = 新增一个 loader 包，主题、路由、SSG、类型全部不动。契约整体抄 Astro Content Layer——这是调研定稿的结论（`docs/research/astro.md` §8.1「Copy the Content Layer shape wholesale」），因为它已被证明 framework-generic：**loader 契约里没有一个字知道 Astro 组件的存在**。
+这样接新内容源 = 新增一个 loader（站点内模块或 npm 包），主题、路由、SSG、类型全部不动。契约整体抄 Astro Content Layer——这是调研定稿的结论（`docs/research/astro.md` §8.1「Copy the Content Layer shape wholesale」），因为它已被证明 framework-generic：**loader 契约里没有一个字知道 Astro 组件的存在**。
 
 注意：Astro 的 content layer **不是独立包**（在 `packages/astro/src/content/`，集成面焊死在 Astro 内部），没有东西可以直接 `npm install`——所以我们自建，把 Astro 当参考实现读。
 
@@ -35,7 +35,7 @@ Loader: ({ collection, store, meta, logger, parseData, generateDigest, ... }) =>
         # 装配层据此重建变体 loader（i18n 集合展开换 base/pattern，src/i18n.ts）。
         # 本层不认 i18n——展开只是多几个集合，store/digest/untouched 零改动
 
-DataEntry (我们的形状): { id, slug, data, body?, contentType, digest, filePath? }
+DataEntry (我们的形状): { id, slug, data, body?, contentType?, digest?, filePath? }
 
 失效三件套（Astro 踩过坑的部分，逐条抄）:
   1. digest 相同 ⇒ 完全跳过（不重解析不重渲染）
@@ -44,7 +44,8 @@ DataEntry (我们的形状): { id, slug, data, body?, contentType, digest, fileP
      # 不这么做，改 schema 后旧数据会带着错的类型存活
 
 zod:   parseData 在 ctx 里，data 必须过 schema 才能进 store；错误信息带 entry id/路径
-typegen: 从 schema 生成 .markopress/content.d.ts（对齐 marko-run 的 .marko-run/routes.d.ts 习惯）
+typegen: 从用户 config 模块的**类型**生成 .markopress/content.d.ts（config 的 zod 类型 → z.output →
+        CollectionSchemas，对齐 marko-run 的 .marko-run/routes.d.ts 习惯）
         schemaOf 选项 = 集合名 → schema 来源名：装配层造出的集合名（i18n 展开名 docs@zh）
         不在用户 config 的类型里，映射回基名；对本层只是个映射表
 持久化: devalue，先按集合单 chunk
@@ -58,7 +59,7 @@ typegen: 从 schema 生成 .markopress/content.d.ts（对齐 marko-run 的 .mark
 | 2 | 单飞 promise 链做串行同步 | PQueue(1) + pLimit(10) | 少一个依赖；并发度等真有 1 万条再谈 |
 | 3 | 持久化按集合单 chunk | devalue NDJSON 分块 + manifest（未查集合零打包） | 分块服务于 bundle 惰性加载，接虚拟模块时再上 |
 | 4 | loader ctx 收窄：去掉 `renderMarkdown`、`config`、`refreshContextData` | 全量 ctx | 渲染不属于 loader 职责（偏离 1 的推论）；ctx 按需加 |
-| 5 | 命名用自己的（未来 `virtual:mp/...`、`.markopress/`） | `astro:data-layer-content` 等 | 避免与 Astro 生态混淆 |
+| 5 | 命名用自己的（`virtual:mp/...`、`.markopress/`） | `astro:data-layer-content` 等 | 避免与 Astro 生态混淆 |
 
 **新偏离必须记入 `docs/research/astro-deltas.md`**（含理由）。上游 bugfix 不会自动流过来，偶尔 diff 上游 `packages/astro/src/content/` 即可。
 
@@ -114,7 +115,10 @@ packages/content/
 
 ## 下游：第二步怎么用这个包（本包不做，但契约要为其留门）
 
-- `packages/markdown`：`.md` entryType（frontmatter → data，body 原文）+ unified renderer（gfm + slug/headings → **segments 数组**，为 md 内 Marko 标签穿插留门，本期只有 html 段）。
+> 现状（2026-11）：下列规划均已落地——md entryType / renderer 在 `src/markdown/`，segments
+> 已含 component 段，接线在 `src/content.ts` / `content-modules.ts` / `gen-routes.ts`。保留原文作契约留门的依据。
+
+- `src/markdown/`：`.md` entryType（frontmatter → data，body 原文）+ unified renderer（gfm + slug/headings → **segments 数组**，为 md 内 Marko 标签穿插留门）。
 - app 接线：dev 启动 sync、watcher → re-sync → 只失效变化的 entry；虚拟模块 `virtual:mp/content/<collection>/<id>` 导出 `{ data, segments, headings }`；gen-routes 数据源从扫文件换成查 store；nav/urls 由 store 派生。
 - 完成标准 = spike 六项验收重过（dev 增/删/改、build、计数器、布局）+ 坏 frontmatter 报错可读。
 - **死锁纪律继承**（spike 发现，见 `docs/spike-notes.md`）：布局文件运行期永不变化，站点数据走数据模块；失效走 Vite 模块图路径，不走 routes 目录文件事件。
@@ -129,5 +133,5 @@ packages/content/
 
 - `/home/gp/Enter/marko`（marko monorepo）**只读**。
 - 技术决策 D1–D6 已定稿于 `docs/background.md`，不重新讨论。
-- markopress 用 pnpm workspace（root 暂时兼任 spike app；`packages/*` 由 `pnpm-workspace.yaml` 管理，依赖用 `workspace:*`）。
-- 版本时点：`marko@6.4.5`、`@marko/run@0.11.13`（pre-1.0，API 会动）。
+- markopress 用 pnpm workspace（root 只做编排；`packages/engine` = 发布包 `markopress`、`packages/site` = dogfood 站，由 `pnpm-workspace.yaml` 管理，依赖用 `workspace:*`）。
+- 版本时点（2026-11-29）：`@marko/runtime-tags` 6.4.16（engine 精确 pin）、`@marko/compiler` ^5.42.14、`@marko/run` ^0.11.13（pre-1.0，API 会动）、`@markopack/*` ^0.5.0。

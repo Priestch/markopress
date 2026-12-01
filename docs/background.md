@@ -115,6 +115,13 @@ md 内嵌组件分两步：
 
 路由在扫描时全知（VitePress 同理），既不需要 Astro 的 `getStaticPaths` 也不需要爬虫 —— 直接把清单喂给 static adapter 的 `urls`。逐路由 prerender 标记走 `+meta`。死链检查在编译期对着路由全清单做。搜索用 MiniSearch + 复用同一 md 渲染器分标题建索引（VitePress 模式，含按 locale 懒加载 chunk）。
 
+> **2026-11-30 修订注记（as-built，决策方向不变）**：「显式 url 清单喂给 adapter」被
+> 实测否决——adapter-static 本就把全部无参数路由入队，再传清单会让每页爬两次
+> （并发 ×2，大站 OOM；`docs/spike-notes.md`「build OOM」一节）。现状 = adapter 爬虫
+> 枚举无参数路由；`urls` 只用于参数路由（`config.ssg.urls`，`packages/engine/src/ssg.ts`），
+> 且只以函数形式传入（CLAUDE.md 硬约束 3）。逐路由 prerender 标记与编译期死链检查
+> 未做；搜索 = 内置 MiniSearch 插件（索引不分 locale chunk，按语言分索引是 i18n R2）。
+
 ## 分阶段路线图
 
 | 阶段 | 交付 | 验收 |

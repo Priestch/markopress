@@ -1,6 +1,6 @@
 /**
  * 通用文件扫描 loader。不含任何 md 知识：扩展名 → EntryType 的解析规则由
- * LoaderContext.entryTypes 注入（'.md' 的实现在 packages/markdown）。
+ * LoaderContext.entryTypes 注入（'.md' 的实现在 packages/engine/src/markdown/）。
  * 增量策略（CONTRACT「失效三件套」）：digest 相同 ⇒ 跳过 parse；本轮没见到的
  * id 全删（untouched 差集）——全量扫描语义，重跑 load() 即增量同步。
  *

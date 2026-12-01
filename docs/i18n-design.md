@@ -1,6 +1,7 @@
 # i18n 构建期模式设计
 
-> 状态：**R1 已实现**（2026-11-29，分支 `wip/i18n-design`）。正文已对齐实现；与
+> 状态：**R1 已实现并合入 main**（2026-11-29 实现，同日经 PR #4 合入；此前在分支
+> `wip/i18n-design`）。正文已对齐实现；与
 > 2026-11-23 初稿的出入汇总在 §10。首个消费者 = markopress 官网
 > （单站、主语言 en、zh 镜像）；同时回应 `docs/pdflux-pilot-blockers.md` #1 的
 > nanodoc 半边（构建期双产物形态在本设计中只是 R3 留门，不是交付物）。
@@ -250,7 +251,9 @@ export function switchTargets(pathname) // [{ code, label, current, href }]：�
 3. **非 glob 集合 + i18n**：fail fast（strapi/自定义 loader 的 locale 面 = R3）。
 4. **会话中途新建 locale 目录**：需重启 dev。
 5. **`pages/<locale>/404.marko`**：不支持，落成普通页 + generateRoutes 期 warn。
-6. **主题 UI 字符串**（搜索占位符等）：R1 仅 en（硬编码现状），R2 字典化。
+6. **主题 UI 字符串**：docs 主题硬编码英文（Skip to content / On this page / 切换器 title…），
+   blog 主题硬编码中文（最近文章 / 较早·较新），都不随语言变；搜索 UI 文案另有
+   `search({ lang, labels })`（内置 zh / en 词典，**缺省 zh**），也不随页面语言切换。R2 字典化。
 7. **nav / head 只有站点级一份**：顶栏 nav 链接与 head 条目不随语言变（自己写 `/zh/...`
    链接可以）；per-locale 覆盖、hreflang = R2。
 8. **一个站点只有一份 feed**：rss 的路径（`/rss.xml`）与数据名（`rss`）是写死的，声明两个

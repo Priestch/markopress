@@ -1,6 +1,6 @@
 // 侧边栏数据派生（共享层纯函数）——store entries → 侧边栏树 + prev/next 平铺序。
 //
-// 数据流：gen-routes（全量/批末）调用 → .markopress/sidebar.json（tree 给 mp-layout，
+// 数据流：gen-routes（全量/批末）调用 → .markopress/site.json（tree 给 mp-layout，
 // flat 给 page-nav.js 的邻居计算）。设计依据 docs/research/themes.md §3/§9：
 // 排序链取四家共识骨架——frontmatter order > 文件名数字前缀 > index 置顶 > localeCompare；
 // 树在生成期算死（不学 Nextra 全量 pageMap 进客户端 + 每导航 O(n) normalize——SSG 形态
@@ -167,7 +167,7 @@ export function buildSidebar(
 
   sortLevel(root.children, dates);
 
-  // 序列化投影：剥离内部 order（主题不需要，sidebar.json 更瘦）
+  // 序列化投影：剥离内部 order（主题不需要，site.json 更瘦）
   const flat: Array<{ title: string; href: string }> = [];
   const tree = toTree(root, flat);
   // 根分组自身是页（有 index）时，树顶 = 首页节点 + 顶层子项

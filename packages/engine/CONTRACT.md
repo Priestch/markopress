@@ -22,7 +22,7 @@
 | `filePath?` | 相对站点根的 posix 路径；无文件系统的内容源不设 |
 
 渲染一律惰性、按 digest 内存缓存：store 只存源文本，md→HTML/segments 是独立插件点
-（packages/markdown，偏离 #1）。
+（`src/markdown/`，偏离 #1）。
 
 ## 2. loader 可见的写面（LoaderContext 注入）
 
@@ -51,8 +51,12 @@ interface Loader {
   全量对比能发现；编排层不做这件事）。
 - 无文件面的 REST/DB loader 不设 `watchDirs`/`handleFileChange`——每次 sync 全量
   `load`，digest 命中的 entry 零成本跳过（§4 之一）。
-- `handleFileChange` 前提：`load` 至少跑过一次（增量映射建立在全量之上）；未实现
-  则编排层回退全量 sync。
+- `handleFileChange` 前提：`load` 至少跑过一次（增量映射建立在全量之上）。
+- **无人认领的事件不回退全量 sync**：`syncFile` 只跑声明了 `handleFileChange` 的 loader，
+  结果里的 `handled` 供 app 判断；当前两路 watcher 把无人认领的事件当**资产事件**
+  （只重渲染引用该文件的 entry，见 `src/rspack-dev.ts` drain / `src/markopress-plugin.ts`）。
+  所以文件型 loader 想要 dev 热更就必须自己实现 `handleFileChange`；REST/DB 源不设
+  `watchDirs`，数据变化靠重启 dev / 重新 build 刷新。
 
 ## 4. 失效三件套（编排层承诺，合规 loader 免费获得）
 
@@ -66,7 +70,7 @@ interface Loader {
 ## 5. EntryType（格式扩展点）
 
 一种内容格式的解析规则：`extensions`（接管的扩展名）/ `contentType`（renderer 注册
-表键）/ `getEntryInfo`（源文本 → data + body）。md 知识在 packages/markdown，本层
+表键）/ `getEntryInfo`（源文本 → data + body）。md 知识在 `src/markdown/`，本层
 只定义接口并经 `ctx.entryTypes` 注入——新格式 = 新 EntryType + 对应 renderer，不碰
 content 层。
 

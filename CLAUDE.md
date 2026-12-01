@@ -4,14 +4,14 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this project is
 
-markopress: a content framework built on Marko 6 + `@marko/run` (VitePress/Astro-shaped — `.md` files are pages). Pilot/status tracking: `docs/pdflux-pilot-blockers.md`. Technical decisions D1–D6 are finalized in `docs/background.md` — do not reopen them; research reports live in `docs/research/` (when they disagree with reality, the installed source in `node_modules/@marko/run` is authoritative; `rspack-watcher.md` is the basis for the markopack/Rspack migration).
+markopress: a content framework built on Marko 6 + markopack (Rspack main path; `@marko/run` only on the Vite comparison path) (VitePress/Astro-shaped — `.md` files are pages). Pilot/status tracking: `docs/pdflux-pilot-blockers.md`. Technical decisions D1–D6 are finalized in `docs/background.md` — do not reopen them; research reports live in `docs/research/` (when they disagree with reality, the installed source in `node_modules/@marko/run` is authoritative; `rspack-watcher.md` is the basis for the markopack/Rspack migration).
 
 **Before working in `packages/engine/src/content/` or `src/markdown/`, read AGENTS-content.md / AGENTS-markdown.md in that package first.**
 
 ## Packages
 
 - `packages/engine` (= npm package `markopress`): engine CLI + content layer + markdown renderer + asset pipeline + built-in rss/sitemap/search + **built-in themes** (`themes/{docs,blog}` slots + `tags/` engine taglib incl. mp-content-styles). Engine-wide ops manual: `packages/engine/AGENTS.md`.
-- `packages/site`: dogfood site = scaffold-template form; all scripts go through the `markopress` bin — the dogfood surface is the user surface.
+- `packages/site`: dogfood site = scaffold-template form = the official website; all scripts go through the `markopress` bin — the dogfood surface is the user surface. Its content is the launch documentation in two languages: `content/` (English, default locale) and `content/zh/` — every page exists in both (same `order`, identical code blocks, `/zh/` links in the Chinese file; no `zh/404.md`). Change one, change the other. A `marko` fence is live at any backtick length: to show Marko as code use a different info string (`html`) or nest it in a longer `md` fence.
 - npm publish surface = **single `markopress` package** (themes built in; v0.1.0 decision). External themes are npm packages or local paths — contract: `packages/engine/AGENTS-themes.md`. Root only orchestrates.
 
 ## Common commands
@@ -49,7 +49,8 @@ pnpm --filter markopress test  # All engine tests (content / markdown / search /
 ```
 .markopress/config.ts — the single user config: collections (loader + zod schema;
   optional route.prefix decouples physical dir from URL) + theme{name,options}/
-  markdown/plugins + head[] (site-level head entries)
+  markdown/plugins + head[] (site-level head entries) + i18n / images /
+  dev.proxy / ssg.urls (the type reference = src/plugins.ts MarkoPressConfig)
   → engine/src/content.ts (ensureSynced singleton: load store/meta → sync →
     typegen → plugin registration)
 content*/ + loaders (glob/strapi/custom via defineLoader)
@@ -65,6 +66,8 @@ content*/ + loaders (glob/strapi/custom via defineLoader)
   routes/+404.marko                  root special case, wraps the theme Layout itself
   routes/<seg%2E…>+handler.mjs       plugin route wrappers
   plugin-data/ · site.json · page-nav.js · urls.json · i18n.js (i18n sites only)
+  images-settings.json (normalized config.images, read back by images.ts) ·
+  cache/images/ (remote-image cache)
   vcontent/ vmeta/ vseg/ vcollection/ vcollection-content/ · content.d.ts /
   virtual.d.ts / entry.ts
   → markopress-plugin.ts (vite) / rspack-*.ts (rspack twin: virtual modules land
@@ -95,7 +98,7 @@ State `<let/count=0>` (updates are plain assignments, `count++`); events `onClic
 
 ## Generated directories & git
 
-`.markopress/` = user directory (config.ts / perf.config.ts / components/, git-tracked) + generated subdirectories (store/routes/vcontent/vmeta/vseg/vcollection/vcollection-content/plugin-data + site.json/page-nav.js/urls.json/content.d.ts/virtual.d.ts/entry.ts, selectively gitignored). **Clearing the cache = delete the generated subdirectories; never `rm -rf .markopress`** (it would wipe user config). Also gitignored: `.marko-run/`, `dist/`, `packages/site/marko.json` (generated). App-root `pages/` is user page sources (git-tracked; dogfood example: packages/site/pages/showcase.marko). `content-perf/` holds perf fixtures (`node scripts/perf-test.mjs [N]`).
+`.markopress/` = user directory (config.ts / perf.config.ts / blog.config.ts / components/, git-tracked) + generated subdirectories (store/routes/vcontent/vmeta/vseg/vcollection/vcollection-content/plugin-data/cache + site.json/page-nav.js/urls.json/i18n.js/images-settings.json/content.d.ts/virtual.d.ts/entry.ts, selectively gitignored). **Clearing the cache = delete the generated subdirectories; never `rm -rf .markopress`** (it would wipe user config). Also gitignored: `.marko-run/`, `dist/`, `packages/site/marko.json` (generated). App-root `pages/` is user page sources (git-tracked; dogfood example: packages/site/pages/showcase.marko). `content-perf/` holds perf fixtures (`node scripts/perf-test.mjs [N]`).
 
 ## Where deep detail lives
 
@@ -108,7 +111,11 @@ State `<let/count=0>` (updates are plain assignments, `count++`); events `onClic
 | Themes (built-in docs/blog, slots, tokens contract, external packages) | `packages/engine/AGENTS-themes.md` |
 | i18n (build-time: collection expansion, per-locale sidebar trees, `site.json` locales/alternates) | `docs/i18n-design.md` |
 | Custom loader authoring | `docs/custom-loaders.md` |
-| Plugin contract | `docs/plugin-design.md` |
+| Plugin contract | `docs/plugin-design.md` (roadmap history: `docs/plugin-plan.md`) |
+| Custom pages (app-root `pages/*.marko`, thin `_pages/` wrappers, 404 special case) | `docs/custom-pages-design.md` |
+| Generated `/robots.txt` (sitemap companion route, `public/` override) | `docs/robots-generation-design.md` |
+| Rspack vs Vite measurements (5000-page fixtures) | `docs/perf-rspack-vs-vite.md` |
+| Pilot status ledger (pdflux / chatdoc blockers, as-built notes) | `docs/pdflux-pilot-blockers.md` |
 | Pitfall archaeology (dev deadlock, re-walk storm, build OOM) | `docs/spike-notes.md` |
 | Decisions & research | `docs/background.md`, `docs/research/` |
 | Release process (changesets + CI publish, user-visible changes need a `.changeset/*.md`, smoke test) | `docs/release.md` |

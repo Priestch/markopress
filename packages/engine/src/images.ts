@@ -2,7 +2,7 @@
 // 设计定稿：docs/images-v2-design.md（T1+T2；md ![]() 接管 opt-in、<mp-image> Marko 组件、
 // AVIF/<picture>、densities、远程缓存 HTTP 语义）。参照系 Astro images / gatsby-plugin-image。
 //
-// 设计对齐（2026-10-19 v1，v2 保持）：不进 store、不进核心包（packages/content/AGENTS.md
+// 设计对齐（2026-10-19 v1，v2 保持）：不进 store、不进核心包（packages/engine/AGENTS-content.md
 // 「不做图片服务」+ sharp 依赖红线，audit 测试锁死）。整体活在 app 层：
 //   发现：渲染时按 entry 归属目录扫旁挂图片（mtime/size stat 缓存，内容 digest 只算一次）；
 //         远程图按授权面（domains/remotePatterns）fetch + 缓存（§远程）

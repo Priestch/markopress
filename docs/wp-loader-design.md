@@ -1,6 +1,6 @@
 # WP Loader 纸上设计（Phase 3 预演）
 
-> 状态：**纸上设计**，未实现。目的：在 `packages/content/CONTRACT.md` 定稿前，用一个「没有文件系统、id 不稳定、需要增量游标」的真实内容源把契约跑一遍。跑不通改契约，不改本设计去凑。
+> 状态：**纸上设计**，未实现。目的：在 `packages/engine/CONTRACT.md`（原 `packages/content/CONTRACT.md`）定稿前，用一个「没有文件系统、id 不稳定、需要增量游标」的真实内容源把契约跑一遍。跑不通改契约，不改本设计去凑。
 > 结论：跑得通，且逼出了三条契约级要求——**id/slug 必须分离**、**untouched 删除必须是 loader 的策略而非 sync 层的**、**body 只存源文本**（详见文末对照表）。
 
 ## 场景
@@ -37,7 +37,7 @@ const posts = defineCollection({
 | `slug` | `post.slug`（`post_name`） | **会变**：用户随时改。只用于 URL |
 | `data` | `{ title: post.title.raw, status, date, sticky, … }` | 过 zod schema；REST 字段 → schema 字段的映射在 loader 里做 |
 | `body` | `post.content.raw` | 源文本。配 markdown 插件的 WP 即 md 源码；纯 Gutenberg 站是块注释 HTML——都能存，渲染不是本层的事 |
-| `contentType` | `'text/markdown'` 或 `'text/html'`（按站点配置探测一次） | renderer 注册表（`packages/markdown`）按它取渲染器 |
+| `contentType` | `'text/markdown'` 或 `'text/html'`（按站点配置探测一次） | renderer 注册表（`packages/engine/src/markdown/`）按它取渲染器 |
 | `digest` | `generateDigest(JSON.stringify(post))` | 整个 post 对象参与哈希：改 title（在 data 里）也要失效 |
 | `filePath` | `undefined` | 没有文件系统——契约里必须是可选字段 |
 

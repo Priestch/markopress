@@ -1,6 +1,6 @@
 // md 内 Marko 组件段（segments 机制）：两种用法在 md 正文直接写 Marko——
 //
-//   ① tag library：src/components/counter.marko → 正文块级 <counter/>（属性随标签透传，
+//   ① tag library：.markopress/components/counter.marko → 正文块级 <counter/>（属性随标签透传，
 //      由 Marko 编译器解析：未引号值按表达式、字符串要引号）
 //   ② 内联围栏：```marko 围栏块，内容是自足模板片段（let/事件/核心 tag 皆可）——
 //      一次性演示/demo 不建文件直接写
@@ -56,8 +56,8 @@ function knownTagNames(): Set<string> {
  * 从 body 提取组件段，替换为占位符注释。两种形态（同一编号流，MPSEG 顺序即段序）：
  *   ① ```marko 围栏块 —— 内容是自足模板片段（可写 let/事件/任意核心 tag），
  *      整块（开栏…闭栏）替换为一个占位符行；无白名单，写什么编什么
- *      （md 是站点作者的内容，信任级等同 src/components/）
- *   ② 白名单 tag 行 —— 块级自闭合，名字命中 src/components/ 的 .marko 文件
+ *      （md 是站点作者的内容，信任级等同 .markopress/components/）
+ *   ② 白名单 tag 行 —— 块级自闭合，名字命中 .markopress/components/ 的 .marko 文件
  * 其余围栏（```md 等）仅做跳过状态跟踪，内容不提取。
  */
 export function extractComponentTags(body: string): { body: string; tags: Array<ComponentTag> } {

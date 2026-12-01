@@ -1,10 +1,10 @@
-// 内容层装配单例：加载 content.config.ts → 装配 store/meta → 同步 → 生成类型。
-// vite 插件与 gen-routes CLI 共用；同进程只装配一次，resetSynced 供 config 文件变更时重建。
+// 内容层装配单例：加载 .markopress/config.ts → 装配 store/meta → 同步 → 生成类型。
+// markopack 两路入口与 gen-routes CLI 共用；同进程只装配一次，resetSynced 供 config 文件变更时重建。
 //
 // 全链路跑在 Node 原生 type stripping（≥22.18）上：workspace 包以 TS 源码分发
 // （erasableSyntaxOnly + .ts 后缀 import），无需任何构建步骤。
 //
-// 插件装配（docs/plugin-design.md）：markopress.config.ts 与 content.config.ts 一起加载，
+// 插件装配（docs/plugin-design.md）：.markopress/config.ts 一个文件同时带 collections 与管线配置，
 // 注册面（entryTypes）在 sync 前合并；全量 contentSynced 经进程级单飞链后台执行
 // （build 等待、dev 不阻塞 ready——等待策略由调用方决定，见 rspack-shared/markopress-plugin）。
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";

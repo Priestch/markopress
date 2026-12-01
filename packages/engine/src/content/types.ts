@@ -1,5 +1,5 @@
 /**
- * markopress-content 契约类型。形状定格于 CONTRACT.md（基准 Astro 7 main, 2026-10）。
+ * 内容层契约类型。形状定格于 CONTRACT.md（基准 Astro 7 main, 2026-10）。
  * 既定偏离见 docs/research/astro-deltas.md——改这里之前先读它。
  */
 import type * as z from 'zod'
@@ -15,7 +15,7 @@ export interface Logger {
 }
 
 /**
- * 格式插件点：一种内容格式的解析规则。md 知识在 packages/markdown（'.md' entryType
+ * 格式插件点：一种内容格式的解析规则。md 知识在 src/markdown/（'.md' entryType
  * 在那边实现），本包只定义接口并经由 LoaderContext.entryTypes 注入给 glob loader。
  */
 export interface EntryType {
@@ -109,7 +109,7 @@ export interface FileChangeEvent {
 
 /** loader 对单个文件事件的处理结果。id 只在本集合内；collection 维度由编排层补齐。 */
 export interface FileChangeResult {
-	/** 事件属于本 loader；false = 与我无关（编排层可回退全量 sync） */
+	/** 事件属于本 loader；false = 与我无关（编排层不回退全量 sync——无人认领的事件按资产事件处理） */
 	handled: boolean
 	/** 实际写入或内容变化的 entry id（digest 命中跳过则不含） */
 	changed: Array<string>
@@ -124,7 +124,8 @@ export type Loader = {
 	load(context: LoaderContext): Promise<void>
 	/**
 	 * 增量（可选）：处理单个文件事件，替代全量 load 重跑。前提：load 至少跑过一次
-	 * （增量映射建立在全量之上）；未实现 = app 回退全量 sync。
+	 * （增量映射建立在全量之上）；未实现 = 本 loader 不参与 dev 增量（没有全量回退 sync，
+	 * 数据变化靠重启 dev / 重新 build）。
 	 */
 	handleFileChange?(context: LoaderContext, event: FileChangeEvent): Promise<FileChangeResult>
 	/** dev watcher 需要监听的目录（绝对路径），app 据此注册监听。无文件面的 loader 不设。 */

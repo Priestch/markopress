@@ -121,12 +121,17 @@ REST/DB 源**不要**实现 `handleFileChange`/`watchDirs`——每次 sync 全�
 文件型源（目录扫描）参考内置 `glob.ts`：`watchDirs` 告诉 app watcher 监听哪里，
 `handleFileChange` 把单文件事件映射为 O(1) 的 store 增删。
 
+**没有全量回退**：dev 期一个文件事件只会交给声明了 `handleFileChange` 的 loader；
+没人认领的事件被当作资产事件（只重渲染引用该文件的页面），不会触发全量 `load`。
+所以声明了 `watchDirs` 的文件型 loader 必须同时实现 `handleFileChange`，否则 dev
+期的改动要重启才生效；REST/DB 源的数据变化同样靠重启 dev / 重新 build。
+
 ## 在站点里接线
 
 ```ts
 // .markopress/config.ts
-import { defineCollection } from "markopress";
-import { myRest } from "./src/loaders/my-rest.ts";   // 站点内模块，相对 import
+import { defineCollection, defineMarkoPressConfig } from "markopress";
+import { myRest } from "./loaders/my-rest.ts";   // 站点内模块（如 .markopress/loaders/），相对 config 文件 import
 import { z } from "zod";
 
 export default defineMarkoPressConfig({
@@ -137,6 +142,7 @@ export default defineMarkoPressConfig({
       route: false,   // 列表型集合：不出 per-entry 路由，页面经 virtual:mp/collection/<name> 消费
     }),
   },
+  plugins: [],
 });
 ```
 

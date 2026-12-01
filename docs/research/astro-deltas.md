@@ -8,7 +8,7 @@
 | 2 | 串行同步用单飞 promise 链 | PQueue(1) 排队 + sync 内 Promise.all + glob 内 pLimit(10) | 少 p-queue/p-limit 两个依赖；并发度等真有 1 万条再谈 | 定稿 |
 | 3 | 持久化按集合单 chunk：`<storeDir>/<collection>.json`（devalue 整个 Map） | devalue NDJSON 分块 + manifest（未查集合零打包） | 分块服务于 bundle 惰性加载，接虚拟模块时再上；单文件 round-trip 好测 | 定稿 |
 | 4 | loader ctx 收窄：去掉 `renderMarkdown`、`config`、`refreshContextData`、`watcher` | 全量 ctx（含 vite FSWatcher） | 渲染不属于 loader 职责（#1 的推论）；watch 由 app 层做（spike 已验证：watch content/ → re-sync，loader 内嵌 watcher 反而把 vite 类型引进本包） | 定稿 |
-| 5 | 命名用自己的：`virtual:mp/...`、`.markopress/`、`@markopress/content` | `astro:data-layer-content`、`.astro/` | 避免与 Astro 生态混淆 | 定稿 |
+| 5 | 命名用自己的：`virtual:mp/...`、`.markopress/`、`@markopress/content` | `astro:data-layer-content`、`.astro/` | 避免与 Astro 生态混淆 | 定稿（包名后于 2026-10-29 并入单包 `markopress`，子路径 `markopress/content`；其余不变） |
 | 6 | `DataEntry` 增加独立的 `slug` 字段（Astro 只有 `id`，slug 语义混在 id 里：glob 默认 id 就是路径 slug） | `{ id, ... }` | WP 场景 id 必须是稳定数字 ID 而 slug（post_name）随时可改，两者不能混（`wp-loader-design.md` 边界走查#1）；下游 URL 生成需要显式 slug | 新增（2026-10-14） |
 | 7 | metaStore 独立持久化为 `_meta.json`，不作为 `meta:<collection>` 前缀集合内嵌在数据 store | meta 是同一个 store 里的 `meta:` 前缀集合 | 我们的数据 store 按集合分文件（#3），meta 内嵌就得给 meta 也造「集合文件」的假象；独立文件 + `for(collection)` 视图更直白。clearAll 时两者都清 | 新增（2026-10-14） |
 | 8 | sync 内各集合的 loader 顺序执行（for..of），不做 Promise.all | 所有集合 loader 并发跑 | 与 #2 同因：确定性优先，日志可读；单集合场景无差别，多集合大站点真出现瓶颈再放并发 | 新增（2026-10-14） |

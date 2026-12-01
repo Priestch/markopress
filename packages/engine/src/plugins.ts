@@ -4,7 +4,7 @@
 // 取类型与助手）；打包器特定代码只允许出现在虚拟模块解析与 watcher 层。四条硬纪律
 // （确定性 / 死锁 / 双路 / 增量）的落点见 plugin-design.md §6。
 //
-// 装配点唯一：content.ts setup()（加载 markopress.config.ts → 实例化 → 注册面合并 →
+// 装配点唯一：content.ts setup()（加载 .markopress/config.ts → 实例化 → 注册面合并 →
 // 全量 contentSynced）。本文件不 import content.ts（避免环），store/config/render 由
 // setup() 经参数注入。
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -272,10 +272,10 @@ export function normalizeI18nConfig(config: I18nConfig | undefined): I18nSetting
 }
 
 export interface MarkoPressConfig {
-  /** 站点级 head 条目（与主题无关——换主题不丢统计/字体；经 sidebar.json → 生成器 → 主题） */
+  /** 站点级 head 条目（与主题无关——换主题不丢统计/字体；经 site.json → 生成器 → 主题） */
   head?: Array<HeadEntry>;
   /**
-   * 内容集合（markopress-content 契约：loader + schema）。与管线共居
+   * 内容集合（内容层契约：loader + schema）。与管线共居
    * .markopress/config.ts 一个文件（用户面合一）；装配层（content.ts）按键
    * 分发——collections 子树单独算 store digest，与内容层包的契约零耦合。
    */
@@ -349,7 +349,7 @@ export interface ThemeConfig {
 }
 
 export interface ThemeOptions {
-  /** 站名（顶栏 / <title> 兜底 / sidebar.json 的 site 字段） */
+  /** 站名（顶栏 / <title> 兜底 / site.json 的 site 字段） */
   site?: string;
   /** 顶栏导航链接（theme-blog 等无侧边栏主题用；theme-docs 忽略——侧边栏即导航） */
   nav?: Array<{ href: string; label: string }>;
@@ -367,7 +367,7 @@ export interface ThemeOptions {
   /**
    * 风格预设（纯样式层，四家文档站的视觉近似）：default（GitHub 中性）/
    * vitepress / starlight / nextra / docusaurus。色值取自各家源码（见
-   * theme-docs 的 mp-layout 预设块注释）。经 sidebar.json → <html data-style> 驱动。
+   * theme-docs 的 mp-layout 预设块注释）。经 site.json → <html data-style> 驱动。
    */
   style?: ThemeStyle;
   /**

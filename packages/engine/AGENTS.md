@@ -1,4 +1,4 @@
-# @markopress（引擎）— Agent 指南
+# markopress（引擎）— Agent 指南
 
 > 引擎 = CLI + 装配层 + 路由生成 + 双后端集成 + 资产管线 + 内置件。子树细则：
 > 进 `src/content/` 前先读 **AGENTS-content.md**，进 `src/markdown/` 前先读
@@ -18,7 +18,10 @@
 - `src/markopress-plugin.ts`（Vite）/ `src/rspack-*.ts`（Rspack 双胞胎）：虚拟模块解析 + watcher 失效 + build（两路共用 `src/watch-dirs.ts` 的嵌套去重）
 - `src/content-modules.ts`：虚拟模块源码唯一来源（两后端共用，别在一侧另写）
 - `src/ssg.ts`：config.ssg.urls → adapter-static Options.urls（参数路由枚举）
-- `src/builtins/`：rss / sitemap / search（与第三方 markopress-plugin-* 同形；`locale.ts`
+- `src/images.ts` / `image-modules.ts` / `images-owners.ts`（+ `image-module-loader.cjs`）：资产管线 v2 的
+  三个切面（运行期解析与变体——server bundle 可 import 的叶子层 / 编译期字面量通道 `virtual:mp/image/…` /
+  资产 → 归属 entry 的失效映射——只许装配层 import，见文件头注的 bundle 隔离理由）
+- `src/builtins/`：rss / sitemap（+ 伴生 `/robots.txt` handler）/ search（与第三方插件同形；`locale.ts`
   = 认多语言展开集合名的约定——只用 PluginCtx.i18n，不碰引擎内部映射）
 - `tags/`：`<mp-image>` 两条路——服务端数据驱动（server import + await）与
   编译期字面量 transform（tag transform → `virtual:mp/image/…`，详见 images 设计文档）；

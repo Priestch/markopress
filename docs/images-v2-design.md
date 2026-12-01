@@ -79,7 +79,7 @@ host 命中 `domains` 或 `remotePatterns` → 授权；未授权 = **直通原�
 
 ```
 .markopress/cache/images/<sha1>/
-  ├─ meta.json   { url, etag?, lastModified?, cacheControl?, fetchedAt, contentType }
+  ├─ meta.json   { url, etag?, lastModified?, cacheControl?, fetchedAt, contentType, contentSha, ext }
   └─ source.<ext>  原始字节
 ```
 
@@ -97,9 +97,11 @@ host 命中 `domains` 或 `remotePatterns` → 授权；未授权 = **直通原�
 
 **产物**：命中授权后与本地图同管线——原图字节进 sharp（变体 + 原图拷贝都内容寻址落
 `public/_markopress/image/<sha1-8>/`，sha 换成**拉取字节**的 sha，URL 本身不进产物路径）。
-远程图源字节 digest 折进 entry 有效 digest（md 路径）：上游换图 → sha 变 → 变体重生成 +
-模块重渲染，与 v1 本地资产同语义。`assetOwners` 不适用（无文件系统事件，重验在渲染/
-消费时按新鲜度触发）。
+远程字节**不**折进 entry 有效 digest（as-built：资产折叠面只有 entry 目录子树里的本地
+文件，`src/images-owners.ts` 的 `entryAssetDigest`）。上游换图的生效路径 = 该 entry 的
+模块**下一次重渲染**（md 编辑 / 本地资产事件 / config 变更 / 新 build 进程——渲染缓存是
+进程内存）时按 §3 新鲜度重验 → 新 sha → 新变体 + 模块重写；dev 会话内没有针对远程换图
+的主动失效（`assetOwners` 不适用：无文件系统事件）。
 
 ## 4. md `![]()` 接管（opt-in，默认关）
 
@@ -113,7 +115,9 @@ host 命中 `domains` 或 `remotePatterns` → 授权；未授权 = **直通原�
 - **实现位置**：images.ts 预提取阶段（现有 `<mp-image …/>` 块扫描的同一 pass）——正则
   命中后转成与 tag 路径相同的占位符机制，属性 = { src 相对 md 文件解析, alt, title,
   layout: "responsive" } + 站点默认（对象形时）。相对/绝对路径规则同 v1：相对 = 集合
-  内容目录解析；`/` 开头根路径 = 站点静态资产直通不处理；远程 = §3 授权判定。
+  内容目录解析；`/` 开头 = 站点 `public/` 下的静态资产（as-built：找到即同样走优化管线，
+  找不到才透传并 warn——`images.ts` `locateSource` 的「entry 目录优先，public/ 兜底」）；
+  远程 = §3 授权判定。
   **段落级回填**（2026-11-11 补）：remark 会把独立图片段包进 `<p>`，而产物是块级
   `<div>`——div 嵌 p 是非法 HTML（浏览器解析劈开 p、遗留空段双份边距），独占段落时
   连 `<p>` 一起替换（gatsby-remark-images 在 mdast 层同款行为）。
@@ -136,8 +140,9 @@ import { entries } from "virtual:mp/collection/changelog"
 
 - **落位**：`packages/engine/tags/mp-image.marko`（engine 已有 taglib 先例
   `tags/mp-search.marko` + `marko.json` tags-dir）。taglib 发现 = app 根就近——**用户页
-  （pages/）、生成物、`.markopress/components` 可用；主题包内不可用**（跨包 taglib 探测
-  盲区，与 mp-search 槽位同一条已知边界，主题要图走自己的资产）。
+  （pages/）、生成物、`.markopress/components` 可用；主题包内默认不可用**（taglib 发现按
+  模板就近 package.json 的依赖走、不跨包，与 mp-search 槽位同一条已知边界；主题包把
+  `markopress` 列为 dependencies 即可用——AGENTS-themes.md）。
 - **异步机制**（实测已验证）：sharp 是异步 API，Marko 渲染是同步流——`<await>` 承接，
   **不带 `@placeholder>``` ⇒ 服务端持有该段直到 resolve 才写流。SSG 爬取等流结束 ⇒
   最终 HTML 无占位残渣、无替换脚本（dogfood 构建产物实证）；dev 首渲染阻塞一次
@@ -176,6 +181,27 @@ import { entries } from "virtual:mp/collection/changelog"
   rspack-build / vite build 置 `build`。dev = warn + 直通降级（server 不死）；build = 错误
   硬炸（CI 正确性优先）。单测覆盖两态。
 
+### 5.1 as-built：字面量属性的编译期通道（`virtual:mp/image/…`）
+
+上面的 `<await>` 路径是**数据驱动** SSR 图的兜底；属性全是字面量时走另一条更静态的路
+（`tags/marko.json` 给 `<mp-image>` 注册 `template` + `transform: ./tags/mp-image-transform.cjs`）：
+
+- **触发条件**（transform 内判定，任一不满足即原样保留 tag、落回 `<await>` 路径）：无
+  tag 参数 / 无 `var` / 无 body；每个属性都是字面量（字符串 / 数字 / 布尔 / null / 由它们
+  组成的数组）且无 modifier / 参数；`src` 是非空字符串字面量。transform 绝不在编译期
+  求值绑定、import、调用或表达式。
+- **改写结果**：tag → `tags/mp-image-html.marko`（只做 `<div style="display:contents">$!{html}`），
+  `html` = 对 `virtual:mp/image/<base64url(JSON 属性)>` 的 default import。
+- **模块解析**（两后端同一实现 `src/image-modules.ts` `renderImageModule`）：Vite =
+  `markopress-plugin.ts` 的 resolveId / load；Rspack = `rspack-shared.ts` 的
+  `normalModuleFactory.hooks.beforeResolve` 改写成 `!!<image-module-loader.cjs>!<image-modules.ts>?<属性>`
+  （async loader）。模块内容只有
+  `export default "<html>"`——公开数据，不读 app 的 env/config；watch 依赖 = 源文件
+  （本地图 = `public/<path>`，与组件路径同一套「无 entry 上下文」语义）+
+  `.markopress/images-settings.json`，源字节或图片设置变化都会让编译模块失效。
+- **作用范围**：只作用于 `.marko` 模板里直接写的 `<mp-image>`（用户页 / `.markopress/components`）。
+  md 里的 `<mp-image>` tag 与 `![]()` 接管在预提取阶段就被管线接走，不进 Marko 编译。
+
 ## 6. T2：多格式 `<picture>`、densities、dominantColor
 
 - **formats**：`formats: ["webp"]`（默认）= v1 单格式 `<img srcset>`；`["avif","webp"]`
@@ -198,14 +224,15 @@ import { entries } from "virtual:mp/collection/changelog"
 | 路径 | 触发 | 失效通道 |
 | --- | --- | --- |
 | md `<mp-image>` / 接管图 | md 编辑 | 既有：digest 折叠 + syncFile + 模块重写 |
-| md 远程图字节变化 | 重验 200 | 源 sha 变 → entry 有效 digest 变 → 模块重渲染 |
+| md 远程图字节变化 | 该 entry 下次重渲染时的重验 200 | 新 sha → 新变体 + 模块重写（不折进 entry 有效 digest，dev 会话内无主动失效，§3） |
 | 组件 `<mp-image>` | 页面渲染 | resolveCache（内存）+ 磁盘变体内容寻址（跨构建复用） |
 | 远程原图缓存 | 消费时新鲜度判定 | §3 条件重验；陈旧降级 |
 | `images` 配置变更 | config.ts 编辑 | resetSynced 全量重建（既有，无新通道） |
 
 ## 8. 测试与验收（2026-11-11 落地）
 
-- 单测（`engine/tests/images.test.ts`，23 个）：授权判定（domains 精确/子域排除/
+- 单测（`engine/tests/images.test.ts`，落地时 23 个，2026-11-29 为 28 个；另有
+  `images-owners.test.ts`（归属 / digest 折叠）与 `image-modules.test.ts`（字面量通道））：授权判定（domains 精确/子域排除/
   remotePatterns 通配/协议过滤/坏 URL）、缓存状态机（冷拉写缓存 / max-age 新鲜零请求 /
   etag 304 复用续期 / 200 字节替换 / 无验证器过期重拉 / 重验失败陈旧降级 / 无缓存失败
   throw / content-type 明确非图即拒——URL 扩展名只在缺省/octet-stream 时兜底）、

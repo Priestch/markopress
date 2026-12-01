@@ -1,12 +1,13 @@
 // 博客主题站点骨架：顶栏（站名 + nav 链接 + 可选 search 槽位 + 暗色切换）+ 正文 + 页脚。
-// 与 theme-docs 的差异：无侧边栏（nav 走顶栏链接，themeOptions.nav → sidebar.json.nav）；
+// 与 theme-docs 的差异：无侧边栏（nav 走顶栏链接，theme.options.nav → site.json.nav）；
 // tree/style 输入存在但忽略（文档主题专属概念）。
 //
-// input 契约（生成器 + sidebar.json 提供）：
-//   site    站名          nav     顶栏链接（{href,label}[]，themeOptions.nav）
+// input 契约（生成器 + site.json 提供）：
+//   site    站名          nav     顶栏链接（{href,label}[]，theme.options.nav）
 //   content 页面 render body     search? 功能槽位 render body（插件 slots 声明 gating）
 //   tree/style 忽略（docs 主题概念，透传兼容）
-//   lang?   <html lang>（i18n：生成布局渲染期推导；单语言站不传 ⇒ 不输出属性）
+//   lang?   <html lang>（i18n：生成布局渲染期推导；单语言站 = site.json 的 lang（config.lang）；
+//           未配置 ⇒ 不输出属性）
 //   home?   顶栏站名链接（当前语言的着陆 URL；缺省 "/"）——languages 切换器暂未实现（R1 只做 docs）
 //
 // 暗色与令牌：与 theme-docs 同机制（data-theme 属性 + <html-script> pre-paint；
