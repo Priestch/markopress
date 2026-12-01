@@ -71,7 +71,7 @@ scripts/perf-dev-probe.mjs dev 探针（启动/编辑/增/删时延 + 进程树�
 1. ~~dev 无 ws full-reload~~ **已补**（2026-10-15 同日）：markopack dev.ts 内置 SSE 通道 `/__markopack_reload` + 首块 HTML 注入 reload 客户端，任一编译器干净重建（含 server bundle 换血后）去抖广播 reload——Playwright E2E 验证 md 编辑后页面自动刷新。
 2. ~~生产 source map 落盘 636MB~~ **已关**：`mpRspack()` 对 browser 侧 prod 设 `devtool: false`（需要时在 scripts/rspack-shared.ts 注释两行恢复）。
 3. ~~preview 未接 Rspack~~ **已接**：`pnpm preview`（adapter startPreview，sirv dist/server/public）；build 末尾把 `dist/client/static` 并入 `dist/server/public/static`，静态根自包含（补 markopack adapter 不合并 client 资产的缺口），整目录可直接部署。
-4. 客户端每页一个 chunk（~6.5KB）+ hydrate runtime；与 Vite 的 assets 形态不同但总量同级。
+4. ~~客户端每页一个 chunk（~6.5KB）+ hydrate runtime~~ **已消**（markopack ≥ 0.6.0，2026-12-01 升级）：无客户端代码的页面（编译产物只有 `<style>` import 的空 client 模块）**0 外部 `<script>`**——入口 chunk 从浏览器构建消隐、manifest 不列 JS，CSS link 保留；`window.Run` href bootstrap 从每入口 blanket 注入改为骑 pinned marko-runtime（只随真有 hydration 的页面加载）。此前每页 ~1.3KB gz 常量底（rspack runtime + 空入口 + Run 助手）随之消失，「零交互站点 = 零 JS」与 Vite 路径一致（§2 的 32.9MB 数字是 0.5.x 实测，5000 页纯 md 夹具在 0.6.0 下入口几乎全消隐，未复测）。交互页（showcase、md 组件 demo、开 search 时的 mp-search）合法保留 JS。遗留 wart：被消隐的 home 入口 `index.*.js`（145B 空模块）文件仍落盘但无页面引用，其余消隐入口不落盘——上游不对称，观察中。
 5. pnpm 12 不再读 package.json 的 `pnpm` 字段：esbuild 构建审批迁至 `pnpm-workspace.yaml` 的 `allowBuilds`。
 
 ## 5. 结论
