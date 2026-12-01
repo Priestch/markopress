@@ -1,8 +1,7 @@
 // 自定义页的 zh 版（pages/zh/showcase.marko → /zh/showcase）——与 pages/showcase.marko 配对
-// （同相对路径 = 互为翻译，切换器据此互链）。外壳数据换成 site.locales.zh，链接带 /zh 前缀。
-import site from "../../.markopress/site.json";
-import Layout from "markopress/themes/docs/tags/mp-layout.marko";
-import { switchTargets } from "../../.markopress/i18n.js";
+// （同相对路径 = 互为翻译，切换器据此互链）。外壳同样靠 export const mpLayout = true：
+// 生成的包装按 URL 推导语言，传入 site.locales.zh 的导航/侧边栏，并带 /zh 的 home。
+export const mpLayout = true;
 import { entries } from "virtual:mp/collection/docs@zh";
 
 // entry id → 本语言的页面 URL（index / 目录尾段 index 折叠）
@@ -17,36 +16,31 @@ static const pages = entries
   .filter((entry) => entry.id.startsWith("guide/"))
   .sort((a, b) => (a.data.order ?? Infinity) - (b.data.order ?? Infinity) || a.data.title.localeCompare(b.data.title));
 
-<Layout site=site.locales.zh.site nav=site.nav head=site.head tree=site.locales.zh.tree style=site.style lang=site.locales.zh.lang home="/zh" languages=switchTargets($global.url.pathname)>
-  <@search>
-    <mp-search/>
-  </@search>
-  <div class="mp-showcase">
-    <h1 class="mp-showcase-title">演示页</h1>
-    <p class="mp-showcase-lead">
-      这一页是 <code>pages/zh/showcase.marko</code>——Marko 文件，不是 Markdown。它自己渲染 docs 主题的布局，所以和其他页面一样有顶栏、侧边栏和语言切换。
-    </p>
+<div class="mp-showcase">
+  <h1 class="mp-showcase-title">演示页</h1>
+  <p class="mp-showcase-lead">
+    这一页是 <code>pages/zh/showcase.marko</code>——Marko 文件，不是 Markdown。它声明了 <code>mpLayout</code>，所以渲染在 docs 主题的布局里，和其他页面一样有顶栏、侧边栏、搜索和语言切换。
+  </p>
 
-    <h2>带状态的组件</h2>
-    <p>
-      这个按钮是 <code>.markopress/components/</code> 里的 <code>counter</code> 组件，和「组件」指南里在 Markdown 中用的是同一个。
-    </p>
-    <counter start=0 label="次点击"/>
+  <h2>带状态的组件</h2>
+  <p>
+    这个按钮是 <code>.markopress/components/</code> 里的 <code>counter</code> 组件，和「组件」指南里在 Markdown 中用的是同一个。
+  </p>
+  <counter start=0 label="次点击"/>
 
-    <h2>读取站点内容</h2>
-    <p>
-      下面的列表由 <code>virtual:mp/collection/docs@zh</code> 生成：每个页面一条，带它的 frontmatter。
-    </p>
-    <ul class="mp-showcase-list">
-      <for|entry| of=pages>
-        <li>
-          <a href=hrefOf(entry.id)>${entry.data.title}</a>
-          <span>${entry.headings.length} 个标题</span>
-        </li>
-      </for>
-    </ul>
-  </div>
-</Layout>
+  <h2>读取站点内容</h2>
+  <p>
+    下面的列表由 <code>virtual:mp/collection/docs@zh</code> 生成：每个页面一条，带它的 frontmatter。
+  </p>
+  <ul class="mp-showcase-list">
+    <for|entry| of=pages>
+      <li>
+        <a href=hrefOf(entry.id)>${entry.data.title}</a>
+        <span>${entry.headings.length} 个标题</span>
+      </li>
+    </for>
+  </ul>
+</div>
 
 <style>
   .mp-showcase {

@@ -1,11 +1,9 @@
 // 自定义页（pages/showcase.marko → /showcase；用户文档 content/guide/custom-pages.md）。
-// 页面默认「裸」——这里显式渲染 docs 主题的 mp-layout 套上外壳（顶栏/侧边栏/暗色/语言切换），
-// 站点数据来自生成物 .markopress/site.json；本页是默认语言，用顶层 tree 与 site.locales.en。
+// 页面默认「裸」——这里用 export const mpLayout = true 套上 docs 主题外壳（顶栏 / 侧边栏 /
+// 暗色 / 语言切换 / 搜索槽位）：生成的包装传入站点数据、按 URL 推导语言，页面只写正文。
 // 正文演示两件事：.markopress/components/ 的组件在页面里同样可用（水合穿过薄包装），
 // 以及页面读集合数据（virtual:mp/collection/docs——只含 meta，client-safe）。
-import site from "../.markopress/site.json";
-import Layout from "markopress/themes/docs/tags/mp-layout.marko";
-import { switchTargets } from "../.markopress/i18n.js";
+export const mpLayout = true;
 import { entries } from "virtual:mp/collection/docs";
 
 // entry id → 本语言的页面 URL（index / 目录尾段 index 折叠）
@@ -20,36 +18,31 @@ static const pages = entries
   .filter((entry) => entry.id.startsWith("guide/"))
   .sort((a, b) => (a.data.order ?? Infinity) - (b.data.order ?? Infinity) || a.data.title.localeCompare(b.data.title));
 
-<Layout site=site.site nav=site.nav head=site.head tree=site.tree style=site.style lang=site.locales.en.lang home="/" languages=switchTargets($global.url.pathname)>
-  <@search>
-    <mp-search/>
-  </@search>
-  <div class="mp-showcase">
-    <h1 class="mp-showcase-title">Showcase</h1>
-    <p class="mp-showcase-lead">
-      This page is <code>pages/showcase.marko</code> — a Marko file, not Markdown. It renders the docs theme's layout itself, so it gets the same top bar, sidebar and language switch as every other page.
-    </p>
+<div class="mp-showcase">
+  <h1 class="mp-showcase-title">Showcase</h1>
+  <p class="mp-showcase-lead">
+    This page is <code>pages/showcase.marko</code> — a Marko file, not Markdown. It declares <code>mpLayout</code>, so it renders inside the docs theme's layout and gets the same top bar, sidebar, search and language switch as every other page.
+  </p>
 
-    <h2>A component with state</h2>
-    <p>
-      The button is the <code>counter</code> component from <code>.markopress/components/</code> — the same one the Components guide uses inside Markdown.
-    </p>
-    <counter start=0 label="clicks"/>
+  <h2>A component with state</h2>
+  <p>
+    The button is the <code>counter</code> component from <code>.markopress/components/</code> — the same one the Components guide uses inside Markdown.
+  </p>
+  <counter start=0 label="clicks"/>
 
-    <h2>Reading the site's content</h2>
-    <p>
-      This list is generated from <code>virtual:mp/collection/docs</code>: one entry per page, with its frontmatter.
-    </p>
-    <ul class="mp-showcase-list">
-      <for|entry| of=pages>
-        <li>
-          <a href=hrefOf(entry.id)>${entry.data.title}</a>
-          <span>${entry.headings.length} headings</span>
-        </li>
-      </for>
-    </ul>
-  </div>
-</Layout>
+  <h2>Reading the site's content</h2>
+  <p>
+    This list is generated from <code>virtual:mp/collection/docs</code>: one entry per page, with its frontmatter.
+  </p>
+  <ul class="mp-showcase-list">
+    <for|entry| of=pages>
+      <li>
+        <a href=hrefOf(entry.id)>${entry.data.title}</a>
+        <span>${entry.headings.length} headings</span>
+      </li>
+    </for>
+  </ul>
+</div>
 
 <style>
   .mp-showcase {
