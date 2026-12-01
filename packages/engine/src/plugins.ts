@@ -75,7 +75,8 @@ export interface PluginCtx {
   render(entry: DataEntry): Promise<RenderedMarkdown>;
   /** entry id → URL，与 gen-routes 的路由派生同源（不得各自实现，会漂移）。
    *  route: false 的集合返回 null——调用方（内置三件等）跳过 null（无 URL 的
-   *  订阅项/搜索结果/sitemap 条目没有意义） */
+   *  订阅项/搜索结果/sitemap 条目没有意义）。404 根特例同样返回 null：它是站点
+   *  chrome 而不是一个可链接页面，与 gen-routes 把它排除出 sidebar/prev-next 同源。 */
   urlOf(collection: string, id: string): string | null;
   /** 产出数据模块 → .markopress/plugin-data/<name>.js + virtual:mp/plugin/<name> */
   setData(name: string, value: unknown): Promise<void>;
@@ -285,7 +286,12 @@ export interface MarkoPressConfig {
    * digest 进配置指纹：改 locales 即全量重建，零新增失效代码。
    */
   i18n?: I18nConfig;
-  plugins: Array<MarkoPressPlugin>;
+  /**
+   * 插件（sitemap / rss / search 等内置 + 第三方）。缺省 = 无插件——零配置路径不该
+   * 被迫写 `plugins: []`（文档的快速上手都省略它；曾经类型必填、运行时宽容，照文档
+   * 抄的配置过不了 tsc）。装配层归一化为数组（content.ts setup），下游不再判空。
+   */
+  plugins?: Array<MarkoPressPlugin>;
   /**
    * markdown 管线配置（R1）：unified 直通 + shiki。核心配置而非插件——
    * 变更本文件（含此字段）即触发两路 watcher 的 resetSynced 全量重建，
