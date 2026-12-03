@@ -11,6 +11,8 @@ import { join } from "node:path";
 import type { ContentConfig, DataEntry } from "./content/index.ts";
 import { ensureSynced } from "./content.ts";
 import { projectPage } from "./gen-routes.ts";
+import { PAGES_DIR } from "./paths.ts";
+import { readMpPage, scanUserPages } from "./user-pages.ts";
 
 function escapeHtml(value: string): string {
   return value
@@ -66,6 +68,22 @@ export function titleIndex(
 }
 
 /**
+ * route → { title }（用户自定义页通道——I2 标题通道）。页面源码里 `export const
+ * mpPage = { title: "…" }` 静态读出（与 gen 期同一扫描：不执行页面代码，非法写法
+ * 早已在 gen 期 fail fast，此处只会遇到合法配置）。裸页同样生效——title 补写与
+ * 是否套壳无关（opt-in 声明制）。i18n 站的 pages/zh/ 子树照常扫描（route 自带
+ * /zh/ 前缀）。导出供测试。
+ */
+export function userTitleIndex(pagesDir: string): Map<string, { title?: string }> {
+  const byRoute = new Map<string, { title?: string }>();
+  for (const page of scanUserPages(pagesDir)) {
+    const meta = readMpPage(join(pagesDir, page.rel), `pages/${page.rel}`, pagesDir);
+    if (meta?.title) byRoute.set(page.route, { title: meta.title });
+  }
+  return byRoute;
+}
+
+/**
  * 遍历 dist HTML，按路由补 title/description（纯文件操作；patchTitles 取数后调用，导出供测试）。
  * 返回补写页数。description 的去重只看 <head>：正文里出现 name="description"（讲 SEO 的
  * 文档页的代码示例就会）不是已有标签——按整份 HTML 判会把这类页的描述弄丢。
@@ -107,6 +125,8 @@ export async function patchTitles(distRoot: string): Promise<number> {
   if (!readdirSyncSafe(distRoot)) return 0;
   const { store, config, theme } = await ensureSynced();
   const template = theme.options.titleTemplate ?? "%s";
-  const byRoute = titleIndex(config, (name) => store.values(name));
+  // 集合条目 + 用户页（mpPage.title，I2）合表——用户页只有 title（description 走
+  // 集合 data 通道，页面级暂无此键）
+  const byRoute = new Map([...titleIndex(config, (name) => store.values(name)), ...userTitleIndex(PAGES_DIR)]);
   return patchHtmlFiles(distRoot, template, byRoute);
 }

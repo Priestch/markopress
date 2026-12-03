@@ -10,9 +10,9 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { layoutTemplate, notFoundTemplate, pruneGeneratedTree } from "../src/gen-routes.ts";
 import type { I18nSettings } from "../src/plugins.ts";
 import {
-  type MpLayoutValue,
+  type MpPageMeta,
   mergeUserPages,
-  readMpLayout,
+  readMpPage,
   scanUserPages,
   userPageFileFor,
   userPageWrapperSource,
@@ -38,7 +38,7 @@ const writePage = (rel: string, source = "<p>page</p>"): void => {
   writeFileSync(file, source);
 };
 
-// mpLayout 包装选项（假主题与 i18n.test.ts 同款——Layout 开标签断言不含路径）
+// mpPage 包装选项（假主题与 i18n.test.ts 同款——Layout 开标签断言不含路径）
 const theme = { dir: "/repo/packages/engine/themes/docs", tagsDir: "tags" };
 const opts = () => ({ theme, slots: [] as Array<string>, genDir: dirname(routesDir) });
 const merge = (taken: Map<string, string> = new Map()) =>
@@ -138,21 +138,21 @@ describe("mergeUserPages 薄包装与镜像清理", () => {
     expect(existsSync(join(routesDir, "_pages"))).toBe(false);
   });
 
-  it("mpLayout 变更 → 包装按需重写（dev 批末 generateRoutes 重读源码的 merge 面）", () => {
+  it("mpPage 变更 → 包装按需重写（dev 批末 generateRoutes 重读源码的 merge 面）", () => {
     writePage("about.marko");
     expect(merge(new Map()).written).toContain("_pages/about+page.marko"); // 裸页
-    writePage("about.marko", "export const mpLayout = true\n\n<p>x</p>");
+    writePage("about.marko", "export const mpPage = { layout: true }\n\n<p>x</p>");
     const wrapper = join(routesDir, "_pages", "about+page.marko");
     expect(merge(new Map()).written).toContain("_pages/about+page.marko"); // 重写为外壳
     expect(readFileSync(wrapper, "utf-8")).toContain("<Layout ");
     writePage("about.marko"); // 撤销导出 → 回裸页（同样重写）
     expect(merge(new Map()).written).toContain("_pages/about+page.marko");
     expect(readFileSync(wrapper, "utf-8")).not.toContain("<Layout ");
-    expect(merge(new Map()).written).toEqual([]); // 内容编辑（非 mpLayout）零写入
+    expect(merge(new Map()).written).toEqual([]); // 内容编辑（非 mpPage）零写入
   });
 
-  it("用户 404 同样支持 mpLayout（包装在 routes 根，site.json 引用深一档）", () => {
-    writePage("404.marko", "export const mpLayout = true\n\n<p>x</p>");
+  it("用户 404 同样支持 mpPage（包装在 routes 根，site.json 引用深一档）", () => {
+    writePage("404.marko", "export const mpPage = { layout: true }\n\n<p>x</p>");
     expect(merge(new Map()).written).toContain("+404.marko");
     const wrapper = readFileSync(join(routesDir, "+404.marko"), "utf-8");
     expect(wrapper).toContain(`import site from "../site.json"`);
@@ -161,52 +161,72 @@ describe("mergeUserPages 薄包装与镜像清理", () => {
   });
 });
 
-describe("readMpLayout 静态解析（gen 期读源码，不执行页面代码）", () => {
-  const read = (source: string): MpLayoutValue | undefined => {
+describe("readMpPage 静态解析（gen 期读源码，不执行页面代码）", () => {
+  const read = (source: string): MpPageMeta | undefined => {
     writePage("about.marko", source);
-    return readMpLayout(join(pagesDir, "about.marko"), "pages/about.marko", pagesDir);
+    return readMpPage(join(pagesDir, "about.marko"), "pages/about.marko", pagesDir);
   };
 
-  it("true / false / 未声明", () => {
-    expect(read("export const mpLayout = true\n\n<p>x</p>")).toBe(true);
-    expect(read("export const mpLayout = false;\n<p>x</p>")).toBe(false);
+  it("单键 / 多键 / 跨行 / 未声明 / 空对象", () => {
+    expect(read('export const mpPage = { layout: true }\n<p>x</p>')).toEqual({ layout: true });
+    expect(read("export const mpPage = { layout: false }\n<p>x</p>")).toEqual({ layout: false });
+    expect(read('export const mpPage = {\n  layout: true,\n  title: "自传 · 李志",\n}\n<p>x</p>')).toEqual({
+      layout: true,
+      title: "自传 · 李志",
+    });
+    expect(read('export const mpPage = { title: "仅标题的裸页" }\n<p>x</p>')).toEqual({ title: "仅标题的裸页" });
     expect(read("<p>x</p>")).toBe(undefined);
+    expect(read("export const mpPage = {}\n<p>x</p>")).toBe(undefined);
   });
 
-  it("字符串路径（单双引号）；不存在 / 非 .marko / 在 pages 内 fail fast", () => {
+  it("layout 字符串路径（单双引号）；不存在 / 非 .marko / 在 pages 内 fail fast", () => {
     mkdirSync(join(root, "components"), { recursive: true });
     writeFileSync(join(root, "components", "shell.marko"), "<nav>shell</nav>");
-    expect(read('export const mpLayout = "../components/shell.marko"\n<p>x</p>')).toBe(
-      "../components/shell.marko",
-    );
-    expect(read("export const mpLayout = '../components/shell.marko'\n<p>x</p>")).toBe(
-      "../components/shell.marko",
-    );
-    expect(() => read('export const mpLayout = "../components/missing.marko"\n<p>x</p>')).toThrow(/不存在/);
-    expect(() => read('export const mpLayout = "../components/shell"\n<p>x</p>')).toThrow(/\.marko/);
-    // 壳在 pages/ 内会被当成页面产出多余路由——fail fast 指路
+    expect(read('export const mpPage = { layout: "../components/shell.marko" }\n<p>x</p>')).toEqual({
+      layout: "../components/shell.marko",
+    });
+    expect(read("export const mpPage = { layout: '../components/shell.marko' }\n<p>x</p>")).toEqual({
+      layout: "../components/shell.marko",
+    });
+    expect(() => read('export const mpPage = { layout: "../components/missing.marko" }\n<p>x</p>')).toThrow(/不存在/);
+    expect(() => read('export const mpPage = { layout: "../components/shell" }\n<p>x</p>')).toThrow(/\.marko/);
     writePage("in-pages.marko", "<nav/>");
-    expect(() => read('export const mpLayout = "./in-pages.marko"\n<p>x</p>')).toThrow(/pages\/ 内/);
+    expect(() => read('export const mpPage = { layout: "./in-pages.marko" }\n<p>x</p>')).toThrow(/pages\/ 内/);
   });
 
-  it("非字面量 / let / var fail fast——不静默当裸页", () => {
-    expect(() => read("export const mpLayout = cfg.layout\n<p>x</p>")).toThrow(/只认字面量/);
-    expect(() => read("export const mpLayout = `./x.marko`\n<p>x</p>")).toThrow(/只认字面量/);
-    expect(() => read("export let mpLayout = true\n<p>x</p>")).toThrow(/const/);
+  it("旧 mpLayout 写法 → 迁移错误（不静默丢壳）；let / var 同样报错", () => {
+    expect(() => read("export const mpLayout = true\n<p>x</p>")).toThrow(/mpLayout 已更名为 mpPage/);
+    expect(() => read('export const mpPage = { layout: true }\nexport const mpLayout = true\n<p>x</p>')).toThrow(
+      /mpLayout 已更名为 mpPage/,
+    );
+    expect(() => read("export let mpPage = { layout: true }\n<p>x</p>")).toThrow(/const/);
+  });
+
+  it("未知键 / 重复键 / 嵌套 / 变量 / 模板串 / 非对象 fail fast", () => {
+    expect(() => read('export const mpPage = { layout: true, order: "3" }\n<p>x</p>')).toThrow(/不认识的键 "order"/); // 合法字面量值 + 白名单外键 → 键名报错
+    expect(() => read('export const mpPage = { order: 3 }\n<p>x</p>')).toThrow(/只认扁平对象的字面量键值.*order: 3/); // 数字字面量属值语法不支持，残留片段入报错
+    expect(() => read("export const mpPage = { layout: true, layout: false }\n<p>x</p>")).toThrow(/重复/);
+    expect(() => read("export const mpPage = { layout: cfg.layout }\n<p>x</p>")).toThrow(/只认扁平对象的字面量键值/);
+    expect(() => read("export const mpPage = { layout: `x` }\n<p>x</p>")).toThrow(/只认扁平对象的字面量键值/);
+    expect(() => read("export const mpPage = { nested: { a: 1 } }\n<p>x</p>")).toThrow(/只认扁平对象的字面量键值/);
+    expect(() => read("export const mpPage = true\n<p>x</p>")).toThrow(/对象字面量/);
+    expect(() => read("export const mpPage = { layout: true\n<p>x</p>")).toThrow(/未闭合/);
   });
 
   it("注释与示例字样不生效（感知面：静默路径只剩写法不合法 → 大声报错）", () => {
     // 行注释收尾的合法配置
-    expect(read("export const mpLayout = true // 主题外壳\n<p>x</p>")).toBe(true);
+    expect(read("export const mpPage = { layout: true } // 主题外壳\n<p>x</p>")).toEqual({ layout: true });
     // 跨行块注释 / 行注释掉的配置
-    expect(read("/*\nexport const mpLayout = true\n*/\n<p>x</p>")).toBe(undefined);
-    expect(read("// export const mpLayout = true\n<p>x</p>")).toBe(undefined);
+    expect(read("/*\nexport const mpPage = { layout: true }\n*/\n<p>x</p>")).toBe(undefined);
+    expect(read("// export const mpPage = { layout: true }\n<p>x</p>")).toBe(undefined);
     // 模板串里的示例字样（文档页放用法示例的场景）不误当配置
-    expect(read("export const sample = `\nexport const mpLayout = true\n`\n<p>sample</p>")).toBe(undefined);
+    expect(read("export const sample = `\nexport const mpPage = { layout: true }\n`\n<p>sample</p>")).toBe(undefined);
     // 字符串里的 // 不是注释（URL 常见）——剥离不误伤
-    expect(read('export const url = "https://x.test/a"\nexport const mpLayout = true\n<p>x</p>')).toBe(true);
+    expect(read('export const url = "https://x.test/a"\nexport const mpPage = { layout: true }\n<p>x</p>')).toEqual({
+      layout: true,
+    });
     // 缩进的 export（Marko 编译器本就拒绝顶层缩进 export）不命中
-    expect(read("<p>x</p>\n  export const mpLayout = true")).toBe(undefined);
+    expect(read("<p>x</p>\n  export const mpPage = { layout: true }")).toBe(undefined);
   });
 });
 
@@ -216,12 +236,14 @@ describe("userPageWrapperSource 三形态", () => {
     const bare = `import Page from "../../../pages/about.marko"\n\n<Page ...input/>\n`;
     const wrapperDir = join(routesDir, "_pages");
     expect(userPageWrapperSource(join(pagesDir, "about.marko"), wrapperDir, undefined, opts())).toBe(bare);
-    expect(userPageWrapperSource(join(pagesDir, "about.marko"), wrapperDir, false, opts())).toBe(bare);
+    expect(userPageWrapperSource(join(pagesDir, "about.marko"), wrapperDir, { layout: false }, opts())).toBe(bare);
+    // 仅 title（裸页 + 补写）不改包装形态
+    expect(userPageWrapperSource(join(pagesDir, "about.marko"), wrapperDir, { title: "x" }, opts())).toBe(bare);
   });
 
   it("true = 主题外壳：site.json/Layout import + Page 作 body + 插件槽位接线", () => {
     writePage("about.marko");
-    const src = userPageWrapperSource(join(pagesDir, "about.marko"), join(routesDir, "_pages"), true, {
+    const src = userPageWrapperSource(join(pagesDir, "about.marko"), join(routesDir, "_pages"), { layout: true }, {
       ...opts(),
       slots: ["mp-search"],
     });
@@ -231,7 +253,7 @@ describe("userPageWrapperSource 三形态", () => {
     expect(src.indexOf("<Page ...input/>")).toBeLessThan(src.indexOf("</Layout>"));
     expect(src).toContain("<@search>");
     // i18n 站点：与组 layout 同款渲染期语言推导
-    const i18nSrc = userPageWrapperSource(join(pagesDir, "about.marko"), join(routesDir, "_pages"), true, {
+    const i18nSrc = userPageWrapperSource(join(pagesDir, "about.marko"), join(routesDir, "_pages"), { layout: true }, {
       ...opts(),
       i18n: {} as I18nSettings,
     });
@@ -246,7 +268,7 @@ describe("userPageWrapperSource 三形态", () => {
     const src = userPageWrapperSource(
       join(pagesDir, "about.marko"),
       join(routesDir, "_pages"),
-      "../components/shell.marko",
+      { layout: "../components/shell.marko" },
       { ...opts(), slots: ["mp-search"] },
     );
     expect(src).toContain(`import Layout from "../../../components/shell.marko"`);
@@ -257,9 +279,9 @@ describe("userPageWrapperSource 三形态", () => {
 
 describe("Layout 调用形状三处一致（layout-shape 唯一事实源）", () => {
   const openOf = (source: string): string => source.split("\n").find((line) => line.startsWith("<Layout "))!;
-  it("mpLayout 包装 === 根 404（同为 body 传法）；组 layout = 同 props + content 属性", () => {
+  it("mpPage 包装 === 根 404（同为 body 传法）；组 layout = 同 props + content 属性", () => {
     writePage("about.marko");
-    const wrapper = userPageWrapperSource(join(pagesDir, "about.marko"), join(routesDir, "_pages"), true, opts());
+    const wrapper = userPageWrapperSource(join(pagesDir, "about.marko"), join(routesDir, "_pages"), { layout: true }, opts());
     const notFound = notFoundTemplate(theme, "docs");
     const layout = layoutTemplate(theme, [], undefined);
     expect(openOf(wrapper)).toBe(openOf(notFound));

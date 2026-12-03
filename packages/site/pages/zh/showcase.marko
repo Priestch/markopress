@@ -1,7 +1,10 @@
 // 自定义页的 zh 版（pages/zh/showcase.marko → /zh/showcase）——与 pages/showcase.marko 配对
-// （同相对路径 = 互为翻译，切换器据此互链）。外壳同样靠 export const mpLayout = true：
+// （同相对路径 = 互为翻译，切换器据此互链）。外壳同样靠 export const mpPage：
 // 生成的包装按 URL 推导语言，传入 site.locales.zh 的导航/侧边栏，并带 /zh 的 home。
-export const mpLayout = true;
+export const mpPage = {
+  layout: true,
+  title: "展示页",
+};
 import { entries } from "virtual:mp/collection/docs@zh";
 
 // entry id → 本语言的页面 URL（index / 目录尾段 index 折叠）

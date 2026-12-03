@@ -50,7 +50,10 @@ Components from `.markopress/components/` and markopress's own tags such as `<mp
 To render a page inside the theme's layout — for `docs`, the top bar, sidebar and dark mode; the search box and the language switch when the site has them — declare it in the page file:
 
 ```html
-export const mpLayout = true;
+export const mpPage = {
+  layout: true,
+  title: "Showcase",
+};
 
 <article>
   <h1>Showcase</h1>
@@ -58,23 +61,25 @@ export const mpLayout = true;
 </article>
 ```
 
+`title` is optional: after the build it becomes the page's `<title>` through the theme's `titleTemplate`, the same pipeline as collection entries. In `pnpm dev` the title stays the site name — like Markdown pages, check titles on the built output.
+
 The page is then wrapped like a Markdown page: the site's navigation and sidebar are passed to the layout, the page becomes the layout's body, and the plugin slots are wired — a page that says nothing about search gets the search box, because the search plugin declares that slot. [Showcase](/showcase) on this site is built this way.
 
 The layout places the body inside a `<main>` element, so wrap the content in a `<div>` or `<article>` rather than a second `<main>`. The theme's Markdown typography (`.mp-doc`) belongs to its page component and is not applied here, so bring your own `<style>`; the theme's color variables (`--mp-fg`, `--mp-border`, `--mp-accent`, …) are available and follow dark mode.
 
-The declaration is read from the file's source when routes are generated; the page's code is not run. Two rules follow:
+The declaration is read from the file's source when routes are generated; the page's code is not run. The rules follow:
 
-- The value is a literal — `true`, `false` or a quoted path. A variable, a template literal or `let` stops the build with the file named.
+- The object stays flat with literal values — `true`, `false` or quoted strings. Keys outside the allowlist (`layout`, `title`), unknown values, nesting, variables or `let` stop the build with the file named.
 - Exports whose name starts with `mp` are reserved for the engine.
 
 Changing the declaration while the dev server runs takes effect like any edit to the page; no restart.
 
 ## Your own shell
 
-`mpLayout` also accepts the path of a layout of your own, relative to the page file:
+`layout` also accepts the path of a layout of your own, relative to the page file:
 
 ```html
-export const mpLayout = "../.markopress/components/shell.marko";
+export const mpPage = { layout: "../.markopress/components/shell.marko" };
 ```
 
 The file must exist, end in `.marko` and live outside `pages/` — anything in `pages/` becomes a route, so `.markopress/components/` is the natural place. It receives the page as its body content and the plugin slots as tag parameters: a shell that renders `input.search` gets the search box, one that does not is left alone.
@@ -127,7 +132,7 @@ server import { entries } from "virtual:mp/collection-content/docs";
 | `pages/showcase.marko` | `/showcase` |
 | `pages/zh/showcase.marko` | `/zh/showcase` |
 
-With `mpLayout = true` the shell follows the URL: the wrapper picks the navigation, sidebar and `lang` of the language being rendered, so the Chinese page gets the Chinese sidebar, its site name links to `/zh`, and the switch pairs the two files. [Showcase](/showcase) and [its Chinese page](/zh/showcase) are built this way; the two differ only in their text, their links and the collection they read (`docs` and `docs@zh`).
+With `mpPage = { layout: true }` the shell follows the URL: the wrapper picks the navigation, sidebar and `lang` of the language being rendered, so the Chinese page gets the Chinese sidebar, its site name links to `/zh`, and the switch pairs the two files. [Showcase](/showcase) and [its Chinese page](/zh/showcase) are built this way; the two differ only in their text, their links and the collection they read (`docs` and `docs@zh`).
 
 A custom shell gets none of this and derives the language from the URL itself when it needs to. The helpers are in the generated `.markopress/i18n.js`: `localeOf(pathname)` and `switchTargets(pathname)`, which returns the current URL's counterpart in each language. The per-language data — site name, sidebar tree, `lang`, root path — is in `site.json` under `locales`.
 

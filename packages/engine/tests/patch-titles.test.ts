@@ -4,7 +4,7 @@ import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { patchHtmlFiles } from "../src/patch-titles.ts";
+import { patchHtmlFiles, userTitleIndex } from "../src/patch-titles.ts";
 
 const dirs: Array<string> = [];
 function makeDist(): string {
@@ -98,5 +98,23 @@ describe("patchHtmlFiles（build 后补写 <title> / meta description）", () =>
     const html = readFileSync(join(root, "x.html"), "utf-8");
     expect(html).toContain("<title>A &lt;b&gt; &amp; &quot;q&quot; · site</title>");
     expect(html).toContain('<meta name="description" content="a &amp; b">');
+  });
+});
+
+describe("userTitleIndex（用户页 mpPage.title → 路由表，I2 标题通道）", () => {
+  it("裸页与套壳页一视同仁；无 title 的用户页不进表；非法写法 fail fast", () => {
+    const root = mkdtempSync(join(tmpdir(), "mp-user-titles-"));
+    dirs.push(root);
+    const pagesDir = join(root, "pages");
+    mkdirSync(join(pagesDir, "guide"), { recursive: true });
+    writeFileSync(join(pagesDir, "about.marko"), 'export const mpPage = { layout: true, title: "自传 · 李志" }\n<p/>');
+    writeFileSync(join(pagesDir, "guide", "index.marko"), 'export const mpPage = { title: "指南" }\n<p/>');
+    writeFileSync(join(pagesDir, "bare.marko"), "<p/>");
+    const byRoute = userTitleIndex(pagesDir);
+    expect(byRoute.get("/about")).toEqual({ title: "自传 · 李志" });
+    expect(byRoute.get("/guide")).toEqual({ title: "指南" }); // 嵌套 index 折叠（/guide/index → /guide）
+    expect(byRoute.has("/bare")).toBe(false); // 无 title 不进表
+    writeFileSync(join(pagesDir, "legacy.marko"), "export const mpLayout = true\n<p/>");
+    expect(() => userTitleIndex(pagesDir)).toThrow(/mpLayout 已更名为 mpPage/);
   });
 });

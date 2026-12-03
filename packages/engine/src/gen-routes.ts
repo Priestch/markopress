@@ -187,7 +187,7 @@ export function notFoundTemplate(
   slots: Array<string> = [],
 ): string {
   // Layout 调用形状（props/槽位）走 layout-shape 唯一事实源——与 _content 组 layout、
-  // mpLayout 用户页包装三处一致（tests 兜底）。F1 修复补上槽位：404 此前是唯一
+  // mpPage 用户页包装三处一致（tests 兜底）。F1 修复补上槽位：404 此前是唯一
   // 没接插件 UI 的外壳页。
   const parts = themeLayoutParts(theme, ROUTES_DIR, dirname(ROUTES_DIR), i18n, "body");
   const base = relative(ROUTES_DIR, join(theme.dir, theme.tagsDir)).replaceAll("\\", "/");
@@ -233,7 +233,7 @@ export function layoutTemplate(
   // options.css 不在此注入——Marko 编译器丢弃模板内未引用的 side-effect import，
   // 载体是 .markopress/entry.ts（content.ts writeConventions）
   //
-  // 调用形状（props + 槽位）走 layout-shape 唯一事实源，与 404 / mpLayout 用户页
+  // 调用形状（props + 槽位）走 layout-shape 唯一事实源，与 404 / mpPage 用户页
   // 包装共用；content 用属性传法（marko-run 组 layout 的 input.content 转发）。
   const parts = themeLayoutParts(theme, join(ROUTES_DIR, "_content"), dirname(ROUTES_DIR), i18n, "attr");
   return [
@@ -475,7 +475,7 @@ export async function generateRoutes(): Promise<GenerateResult> {
   }
 
   const written: Array<string> = [];
-  // 插件功能槽位（三处消费：_content 组 layout / 根 404 / mpLayout opt-in 的用户页
+  // 插件功能槽位（三处消费：_content 组 layout / 根 404 / mpPage opt-in 的用户页
   // 包装）。slots 集变化 ⇔ config 变化 ⇔ resetSynced 全量重建路径，与 md 编辑批次
   // 无关，死锁纪律不受影响（组 layout 的既有论证对三个消费点同样成立）。
   const pluginSlots = [...new Set(plugins.flatMap((p) => p.slots ?? []))];
@@ -524,7 +524,7 @@ export async function generateRoutes(): Promise<GenerateResult> {
   // 用户自定义页通道（§4.1）：撞车校验 + 薄包装落盘 + _pages/ 镜像差集自管。
   // 用户 404 的包装在 routes 根（mergeUserPages 已分流）——并入根级期望集，
   // 撤走时由根级差集清理接管；与集合 404 的共存冲突经 taken（"/404"）fail fast。
-  // theme/slots/i18n 供 mpLayout opt-in 的包装形态（layout-shape 唯一事实源）。
+  // theme/slots/i18n 供 mpPage opt-in 的包装形态（layout-shape 唯一事实源）。
   const merged = mergeUserPages(PAGES_DIR, ROUTES_DIR, taken, {
     theme,
     slots: pluginSlots,
