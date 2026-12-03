@@ -64,8 +64,8 @@
   "dependencies": {
     "@marko/compiler": "5.43.6",
     "@marko/runtime-tags": "6.4.16",
-    "@markopack/adapter-static": "^0.6.1",
-    "@markopack/rspack": "^0.6.1",
+    "@markopack/adapter-static": "^0.6.2",
+    "@markopack/rspack": "^0.6.2",
     "@rspack/core": "2.2.9",
     "@shikijs/rehype": "^4.5.0",
     "devalue": "^5.0.0",

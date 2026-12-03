@@ -7,7 +7,7 @@ onlyBuiltDependencies:
 allowBuilds:
   esbuild: true
 minimumReleaseAgeExclude:
-  - '@markopack/adapter-static@0.4.0 || 0.5.0 || 0.5.1 || 0.6.0 || 0.6.1'
-  - '@markopack/rspack@0.4.0 || 0.5.0 || 0.5.1 || 0.6.0 || 0.6.1'
-  - '@markopack/compiler@0.4.0 || 0.5.1 || 0.6.0 || 0.6.1'
-  - '@markopack/core@0.4.0 || 0.5.1 || 0.6.0 || 0.6.1'
+  - '@markopack/adapter-static@0.4.0 || 0.5.0 || 0.5.1 || 0.6.0 || 0.6.1 || 0.6.2'
+  - '@markopack/rspack@0.4.0 || 0.5.0 || 0.5.1 || 0.6.0 || 0.6.1 || 0.6.2'
+  - '@markopack/compiler@0.4.0 || 0.5.1 || 0.6.0 || 0.6.1 || 0.6.2'
+  - '@markopack/core@0.4.0 || 0.5.1 || 0.6.0 || 0.6.1 || 0.6.2'
