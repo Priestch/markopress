@@ -16,7 +16,7 @@ description: 创建一个 markopress 项目，写下最初的几页，运行开�
 ```sh
 mkdir my-site && cd my-site
 pnpm init
-pnpm add markopress zod
+pnpm add markopress
 mkdir -p content .markopress
 ```
 
@@ -44,26 +44,22 @@ mkdir -p content .markopress
 创建 `.markopress/config.ts`。它是 markopress 读取的唯一配置文件：
 
 ```ts
-import { defineCollection, defineMarkoPressConfig, glob } from "markopress";
-import { z } from "zod";
+import { defineMarkoPressConfig } from "markopress";
 
-export default defineMarkoPressConfig({
-  collections: {
-    docs: defineCollection({
-      loader: glob({ pattern: "**/*.md", base: "./content" }),
-      schema: z.object({
-        title: z.string(),
-        description: z.string().optional(),
-      }),
-    }),
-  },
-});
+export default defineMarkoPressConfig({});
 ```
 
-- **集合（collection）** 是来自同一个数据源的一组条目。这里的 `glob` loader 读取 `content/` 下的每一个 `.md` 文件。
-- **schema** 校验每条内容的 frontmatter。没有 `title` 的页面会让构建失败，错误信息会指出文件名。
+这就是一份完整的配置。不声明 `collections` 时，`content/` 下的每个 `.md` 文件都会成为页面，属于一个隐式的、名为 `content` 的集合；站名和主题（内置 `docs`）同样有默认值。想把 Markdown 放在别处，指过去即可：
+
+```ts
+import { defineMarkoPressConfig } from "markopress";
+
+export default defineMarkoPressConfig({ contentDir: "./posts" });
+```
 
 其余的一切——主题、图片、插件、语言——都有合理的默认值，可以以后再加。完整列表见[配置](/zh/guide/configuration)。
+
+超出默认形态的时候——想要 frontmatter 校验、内容来自 CMS 或结构化数据——就自己声明[collections](/zh/guide/configuration#collections)，`pnpm add zod` 随那一步到来。对同一目录手写声明名为 `content` 的集合即可接管隐式集合，URL 一个都不变——从零配置走到带类型的 frontmatter，这条路上什么都不会丢。
 
 ## 4. 写页面
 

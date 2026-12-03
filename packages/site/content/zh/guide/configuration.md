@@ -20,12 +20,13 @@ export default defineMarkoPressConfig({
 });
 ```
 
-`defineMarkoPressConfig` 只是原样返回参数，存在的意义是让编辑器检查结构。每个选项都是可选的——只是没有集合的站点没有东西可渲染。编辑这个文件会让开发服务器的内容管线按新设置重启。
+`defineMarkoPressConfig` 只是原样返回参数，存在的意义是让编辑器检查结构。每个选项都是可选的：什么都不声明，`content/` 下的每个 `.md` 文件就是一页（见下面 `contentDir` 的默认行为），用内置 `docs` 主题渲染。编辑这个文件会让开发服务器的内容管线按新设置重启。
 
 ## 总览
 
 | 选项 | 配置的内容 | 默认值 |
 |---|---|---|
+| `contentDir` | 零配置的 Markdown 目录 | 未声明 `collections` 时为 `./content` |
 | `collections` | 内容从哪里来，以及它的 schema | — |
 | `lang` | 单语言站点的 `<html lang>` | 不输出 |
 | `i18n` | 额外的语言 | 单语言 |
@@ -38,6 +39,24 @@ export default defineMarkoPressConfig({
 | `ssg` | 构建时额外渲染的 URL | 无 |
 
 精确类型以 `MarkoPressConfig`（从 `markopress` 导出）的 TypeScript 定义为准。
+
+## `contentDir`
+
+`contentDir` 是 Markdown 的零配置通道。未声明 `collections` 时，markopress 会合成一个名为 `content` 的集合——对该目录的普通 glob（`**/*.md`），无 schema，frontmatter 不校验：
+
+```ts
+export default defineMarkoPressConfig({
+  contentDir: "./posts", // 省略 = "./content"
+});
+```
+
+规则：
+
+- 不写 `collections`、不写 `contentDir` —— 从 `./content` 合成 `content` 集合。
+- 声明了 `collections`、省略 `contentDir` —— 不合成，以你声明的为准（已经能跑的配置继续原样工作）。
+- 两者都声明 —— 共存：目录里的 Markdown 页面加上你的集合，`contentDir` 和 CMS 喂的集合可以同在一个站点。合成集合的名字 `content` 被预留；`contentDir` 生效时再手写 `collections.content` 是构建错误。
+
+合成的集合就是普通集合：插件和查询按名字引用它（`search({ collections: ["content"] })`），生成的类型是 `Record<string, unknown>`。想要 frontmatter 校验时，自己接管这个名字——对同一目录声明 `collections.content` 并加上 schema。URL、id、模块路径全部不变，只是 frontmatter 从此经过 zod。这就是从零配置到带类型集合的完整路径。
 
 ## `collections`
 

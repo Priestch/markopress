@@ -20,12 +20,13 @@ export default defineMarkoPressConfig({
 });
 ```
 
-`defineMarkoPressConfig` only passes its argument through; it exists so your editor checks the shape. Every option is optional except that a site without collections has nothing to render. Editing the file restarts the dev server's content pipeline with the new settings.
+`defineMarkoPressConfig` only passes its argument through; it exists so your editor checks the shape. Every option is optional: declare nothing and every `.md` file under `content/` becomes a page (the `contentDir` default below), rendered with the built-in `docs` theme. Editing the file restarts the dev server's content pipeline with the new settings.
 
 ## Overview
 
 | Option | What it configures | Default |
 |---|---|---|
+| `contentDir` | the zero-config Markdown directory | `./content` when `collections` is not declared |
 | `collections` | where content comes from and its schema | — |
 | `lang` | `<html lang>` on single-language sites | not emitted |
 | `i18n` | additional languages | single language |
@@ -38,6 +39,24 @@ export default defineMarkoPressConfig({
 | `ssg` | extra URLs to render at build time | none |
 
 The TypeScript definitions in `MarkoPressConfig` (exported from `markopress`) are the source of truth for the exact types.
+
+## `contentDir`
+
+`contentDir` is the zero-config path for Markdown. When `collections` is not declared, markopress synthesizes a collection named `content` — a plain glob over the directory (`**/*.md`), no schema, frontmatter unvalidated:
+
+```ts
+export default defineMarkoPressConfig({
+  contentDir: "./posts", // omit = "./content"
+});
+```
+
+The rules:
+
+- No `collections`, no `contentDir` — the `content` collection is synthesized from `./content`.
+- `collections` declared, `contentDir` omitted — nothing is synthesized; your declaration is the whole story (a config that already worked keeps working).
+- Both declared — they coexist: Markdown pages from the directory plus your collections, so `contentDir` and a collection fed by a CMS can live in one site. The name `content` is reserved for the synthesized collection; declaring your own `collections.content` while `contentDir` is active is a build error.
+
+The synthesized collection is ordinary: plugins and queries refer to it by name (`search({ collections: ["content"] })`), and its generated types use `Record<string, unknown>`. When you want frontmatter validation, take over the name yourself — declare `collections.content` with the same directory and add a schema. URLs, ids and module paths stay identical; frontmatter just starts passing through zod. That is the whole path from zero config to typed collections.
 
 ## `collections`
 

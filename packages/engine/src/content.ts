@@ -15,6 +15,7 @@ import {
   ContentSyncer,
   type CollectionConfig,
   type ContentConfig,
+  defineCollection,
   generateTypes,
   getGenerateDigest,
   MutableStore,
@@ -22,6 +23,7 @@ import {
   PersistentMetaStore,
   setContentStore,
 } from "./content/index.ts";
+import { glob } from "./content/loaders/glob.ts";
 import {
   createMarkdownRenderer,
   markdownEntryType,
@@ -142,6 +144,43 @@ async function loadConfig(): Promise<MarkoPressConfig> {
   }
 }
 
+/** contentDir 缺省值：合成集合的 glob base（相对 cwd = 站点根，与 loader 约定一致） */
+const DEFAULT_CONTENT_DIR = "./content";
+/** contentDir 合成的集合名（毕业路径锚点：手写同名集合 + schema 即升级，URL 不变） */
+export const SYNTHESIZED_COLLECTION = "content";
+
+/**
+ * contentDir 装配（D4 pages 模式；plugins.ts contentDir 注释 = 语义契约）：合成普通
+ * 具名集合（glob loader，无 schema），下游（store/i18n 展开/路由/插件/typegen）零特判。
+ * 触发面（决策 B，2026-12-04）：
+ *   · collections 未声明 ⇒ 合成（真零配置——theme 一行起站）；
+ *   · collections 已声明 + contentDir 未声明 ⇒ 不合成（现有站行为不变）；
+ *   · collections 已声明 + contentDir 已声明 ⇒ 共存（md 零配置 + strapi 等数据集合）。
+ * 合成时集合名 `content` 被预留：用户同名手写 = 两个事实源，fail fast 指路（删
+ * contentDir，或换名——想给 md 加 schema 走毕业路径：删 contentDir 后手写同名集合，
+ * base 保持一致 URL 即不变）。`collections: {}` 视为「显式声明了零集合」：不合成，
+ * 尊重（用户页-only 站点）。导出供测试。
+ */
+export function synthesizeContentDir(config: MarkoPressConfig): MarkoPressConfig {
+  const dir = config.contentDir;
+  if (dir !== undefined && (typeof dir !== "string" || !dir.trim())) {
+    throw new Error(
+      `[markopress] contentDir 必须是非空目录路径（相对站点根）——当前：${JSON.stringify(dir)}`,
+    );
+  }
+  // 未声明 contentDir 且声明了 collections（含显式 {}）= 现状，不动
+  if (dir === undefined && config.collections !== undefined) return config;
+  const synthesized = defineCollection({
+    loader: glob({ pattern: "**/*.md", base: dir ?? DEFAULT_CONTENT_DIR }),
+  });
+  if ("content" in (config.collections ?? {})) {
+    throw new Error(
+      `[markopress] contentDir 保留集合名 "content"（合成 md 集合用），与手写的 collections.content 冲突——二选一：删 contentDir（想要 frontmatter 校验就按毕业路径手写同名集合），或给手写集合换名`,
+    );
+  }
+  return { ...config, collections: { ...(config.collections ?? {}), [SYNTHESIZED_COLLECTION]: synthesized } };
+}
+
 /**
  * 按约定生成的文件（write-if-changed，用户永远不手写）：
  *   marko.json —— components 目录存在 ⇒ tags-dir 指过去（Marko 编译器的 taglib
@@ -243,8 +282,9 @@ function resolveTheme(pressConfig: MarkoPressConfig): ResolvedTheme {
 
 async function setup(): Promise<SyncedContent> {
   // 单文件配置装载后按键分发：collections → 内容层；其余 → 管线。
-  // 内部分发与合并前的两文件形态等价。
-  const merged = await loadConfig();
+  // 内部分发与合并前的两文件形态等价。contentDir 合成（零配置路径）在分发前——
+  // i18n 展开与 ContentConfig 构造拿到的是合成后的集合面。
+  const merged = synthesizeContentDir(await loadConfig());
   // 配置指纹 = config 文件内容 digest（失效三件套之三的输入；deltas #9 的 app 侧
   // 补全）。sync 层的兜底投影（集合名 + loader 名）探测不到 zod schema 变化——
   // schema 是运行时值，改名/加字段后旧 store 数据带着旧的剥离开局存活（2026-11-11
