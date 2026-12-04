@@ -13,8 +13,8 @@
 - `src/plugins.ts`：MarkoPressConfig 类型 + 插件机制（setData / staticData / routes / routesGenerated / slots / contentSynced / pageData / transformBody）
 - `src/i18n.ts`：i18n 装配层（集合展开 / 配对表 / 静态助手 `i18n.js` 的源码）——内容层不认
   i18n，展开只是换 base/pattern 重建 glob loader；设计与实现记录 `docs/i18n-design.md`
-- `src/gen-routes.ts` + `user-pages.ts`：三源路由表（store 投影 + app 根 pages/ 用户页 + 插件 handler；三源 URL 撞车 gen 期 fail fast）+ sidebar 派生（并入 site.json；i18n 下按语言分树）+ 定稿后 routesGenerated 通知插件（收集型消费——sitemap 的 URL 集；不自行推导，E1 教训）。用户页包装三形态：默认裸 / `export const mpLayout = true`（主题外壳）/ `"./shell.marko"`（自定义壳）——gen 期静态读源码（`readMpLayout`，注释/模板串感知，非字面量 fail fast；`mp` 开头导出为引擎保留）
-- `src/layout-shape.ts`：主题 Layout 调用形状唯一事实源（props + 插件槽位接线），三处消费（`_content/+layout.marko` / 根 `+404.marko` / mpLayout 用户页包装），tests 断言三处一致；**改它 = 面向下游的契约变更**（changeset 单列「Theme layout contract」，见 release.md）
+- `src/gen-routes.ts` + `user-pages.ts`：三源路由表（store 投影 + app 根 pages/ 用户页 + 插件 handler；三源 URL 撞车 gen 期 fail fast）+ sidebar 派生（并入 site.json；i18n 下按语言分树）+ 定稿后 routesGenerated 通知插件（收集型消费——sitemap 的 URL 集；不自行推导，E1 教训）。用户页包装三形态：默认裸 / `mpPage = { layout: true }`（主题外壳）/ `{ layout: "./shell.marko" }`（自定义壳）——gen 期静态读源码（`readMpPage`，注释/模板串感知，受限扁平对象 + 白名单键，非法写法与旧 mpLayout 写法都 fail fast；`mp` 开头导出为引擎保留）。`mpPage.title` 走 patchTitles 的 postbuild 补写（I2 标题通道，`userTitleIndex`）
+- `src/layout-shape.ts`：主题 Layout 调用形状唯一事实源（props + 插件槽位接线），三处消费（`_content/+layout.marko` / 根 `+404.marko` / mpPage 用户页包装），tests 断言三处一致；**改它 = 面向下游的契约变更**（changeset 单列「Theme layout contract」，见 release.md）
 - `src/markopress-plugin.ts`（Vite）/ `src/rspack-*.ts`（Rspack 双胞胎）：虚拟模块解析 + watcher 失效 + build（两路共用 `src/watch-dirs.ts` 的嵌套去重）
 - `src/content-modules.ts`：虚拟模块源码唯一来源（两后端共用，别在一侧另写）
 - `src/ssg.ts`：config.ssg.urls → adapter-static Options.urls（参数路由枚举）

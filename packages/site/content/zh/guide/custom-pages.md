@@ -50,7 +50,10 @@ description: pages 目录中的 .marko 页面，用于一切不是 Markdown 的�
 要让页面渲染在主题的布局里——对 `docs` 主题来说是顶栏、侧边栏和暗色模式；站点有的话，还有搜索框和语言切换——在页面文件里声明即可：
 
 ```html
-export const mpLayout = true;
+export const mpPage = {
+  layout: true,
+  title: "演示",
+};
 
 <article>
   <h1>演示</h1>
@@ -62,19 +65,21 @@ export const mpLayout = true;
 
 布局把正文放在一个 `<main>` 元素里，所以外面再包一层 `<div>` 或 `<article>`，不要再写第二个 `<main>`。主题的 Markdown 排版（`.mp-doc`）属于它的页面组件，这里不会应用，所以请自带 `<style>`；主题的颜色变量（`--mp-fg`、`--mp-border`、`--mp-accent` 等）可以使用，并且会跟随暗色模式。
 
-这个声明在生成路由时从文件源码里读取，不会运行页面代码。由此有两条规则：
+`title` 是可选的：构建后经主题的 `titleTemplate` 成为页面的 `<title>`，与集合条目走同一条管道。`pnpm dev` 期间标题仍是站名——和 Markdown 页面一样，标题要在构建产物上检查。
 
-- 值必须是字面量——`true`、`false` 或带引号的路径。变量、模板字符串或 `let` 会让构建失败，并指出文件名。
+这个声明在生成路由时从文件源码里读取，不会运行页面代码。规则如下：
+
+- 对象保持扁平、值为字面量——`true`、`false` 或带引号的字符串。白名单（`layout`、`title`）之外的键、不认识的值、嵌套、变量或 `let` 会让构建失败，并指出文件名。
 - 以 `mp` 开头的导出名保留给引擎。
 
 开发服务器运行期间修改这个声明，和编辑页面一样即时生效，无需重启。
 
 ## 自己的外壳
 
-`mpLayout` 也接受一个自定义布局的路径，相对页面文件：
+`layout` 也接受一个自定义布局的路径，相对页面文件：
 
 ```html
-export const mpLayout = "../.markopress/components/shell.marko";
+export const mpPage = { layout: "../.markopress/components/shell.marko" };
 ```
 
 这个文件必须存在、以 `.marko` 结尾，并且位于 `pages/` 之外——`pages/` 里的任何东西都会成为路由，所以 `.markopress/components/` 是自然的去处。它以页面作为自己的正文内容，以插件插槽作为标签参数：渲染 `input.search` 的外壳会得到搜索框，不渲染的则不受影响。
@@ -127,7 +132,7 @@ server import { entries } from "virtual:mp/collection-content/docs";
 | `pages/showcase.marko` | `/showcase` |
 | `pages/zh/showcase.marko` | `/zh/showcase` |
 
-`mpLayout = true` 时，外壳跟随 URL：包装按正在渲染的语言选取导航、侧边栏和 `lang`，所以中文页面得到中文侧边栏，站名链接到 `/zh`，切换器把两个文件配成一对。[演示页](/showcase)和[它的中文版](/zh/showcase)就是这样构建的；两个文件只在文字、链接和读取的集合（`docs` 与 `docs@zh`）上不同。
+`mpPage = { layout: true }` 时，外壳跟随 URL：包装按正在渲染的语言选取导航、侧边栏和 `lang`，所以中文页面得到中文侧边栏，站名链接到 `/zh`，切换器把两个文件配成一对。[演示页](/showcase)和[它的中文版](/zh/showcase)就是这样构建的；两个文件只在文字、链接和读取的集合（`docs` 与 `docs@zh`）上不同。
 
 自定义外壳得不到这些，需要时自己从 URL 推导语言。辅助函数在生成的 `.markopress/i18n.js` 里：`localeOf(pathname)` 和 `switchTargets(pathname)`，后者返回当前 URL 在各种语言里对应的页面。每种语言的数据——站名、侧边栏树、`lang`、根路径——在 `site.json` 的 `locales` 下。
 

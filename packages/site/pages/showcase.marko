@@ -1,9 +1,13 @@
 // 自定义页（pages/showcase.marko → /showcase；用户文档 content/guide/custom-pages.md）。
-// 页面默认「裸」——这里用 export const mpLayout = true 套上 docs 主题外壳（顶栏 / 侧边栏 /
-// 暗色 / 语言切换 / 搜索槽位）：生成的包装传入站点数据、按 URL 推导语言，页面只写正文。
+// 页面默认「裸」——这里用 export const mpPage 套上 docs 主题外壳（顶栏 / 侧边栏 /
+// 暗色 / 语言切换 / 搜索槽位）：生成的包装传入站点数据、按 URL 推导语言，页面只写正文；
+// title 键走 build 后的 <title> 补写（titleTemplate 管道，与集合条目同款）。
 // 正文演示两件事：.markopress/components/ 的组件在页面里同样可用（水合穿过薄包装），
 // 以及页面读集合数据（virtual:mp/collection/docs——只含 meta，client-safe）。
-export const mpLayout = true;
+export const mpPage = {
+  layout: true, // 主题默认外壳
+  title: "Showcase", // build 后补写的页面标题（I2 标题通道）
+};
 import { entries } from "virtual:mp/collection/docs";
 
 // entry id → 本语言的页面 URL（index / 目录尾段 index 折叠）

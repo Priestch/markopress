@@ -42,7 +42,7 @@ user-visible 变更的 PR/commit 附带 .changeset/<slug>.md
 - **无 changeset 的 user-visible 变更会静默进下一个版本**——没有拦截，靠纪律
 - **主题 Layout 契约（mp-layout 的 props / 插件槽位接线）变更 = 下游可见变更**：
   changeset 里单列「Theme layout contract」段（新增/改名/删除的 props 与槽位），
-  下游的自定义 theme、`mpLayout` 自定义壳要照着改——不声明的话下游升级后只在
+  下游的自定义 theme、`mpPage` 自定义壳要照着改——不声明的话下游升级后只在
   页面上「少了一块」地静默漂移。实现侧唯一事实源是
   `packages/engine/src/layout-shape.ts`（改它 = 契约变更，见其头注）
 - gate 双保险：ci.yml 每次 push/PR 都跑；release script 在 `changeset publish` 前

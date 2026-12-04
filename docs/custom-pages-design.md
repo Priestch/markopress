@@ -123,7 +123,7 @@ marko-run 0.11.13 dev server 的竞态死锁（新增 page + 修改 layout 同�
       +layout.marko         ← 主题外壳从根迁入——只包集合派生页
       <id>+page.marko …     ← 全部派生内容页（平铺命名不变；相对 import 深度 +1）
     _pages/
-      <user>+page.marko     ← 用户页，默认裸；要外壳 = 页面文件 export const mpLayout = true
+      <user>+page.marko     ← 用户页，默认裸；要外壳 = 页面文件 export const mpPage = { layout: true }
                               （主题 Layout + 插件槽位，0.5.0 F1；或 "./shell.marko" 自定义壳），
                               旧办法「页内显式 import 主题 Layout」仍然可用
   ```
@@ -189,7 +189,7 @@ entry 都出 `/`——pdflux 恰恰要自定义 `/`，这是必经场景不是�
 - 不做「任意数据 → 任意路由」通用投影（collections 职责；动态营销页 =
   loader 出数据 + 自定义页消费）。
 - ~~不给自定义页做搜索 / sidebar 集成~~ **修订（2026-11-30，下游反馈 F1）**：默认
-  仍裸页（本提案原语义），但页面文件可 opt-in 外壳——`export const mpLayout = true`
+  仍裸页（本提案原语义），但页面文件可 opt-in 外壳——`export const mpPage = { layout: true }`（2026-12-04 起；0.5.0 的离散 mpLayout 导出已更名并入，无兼容层）
   （主题默认外壳，含插件槽位）或 `"./shell.marko"`（自定义壳，相对页面文件；壳别放
   pages/ 内）。`mp` 开头的导出为引擎保留。这是临时方案：站级默认 / 组件形态等
   正式设计另议。

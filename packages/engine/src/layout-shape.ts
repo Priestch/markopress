@@ -1,14 +1,14 @@
 // 主题 Layout 调用形状——唯一事实源（F1 修复时收敛：此前 layoutTemplate 与
-// notFoundTemplate 已是两份手写，mpLayout opt-in 的用户页包装是第三个消费点）。
+// notFoundTemplate 已是两份手写，mpPage opt-in 的用户页包装是第三个消费点）。
 // 三处消费：gen-routes.ts 的 layoutTemplate（_content/+layout.marko，content 属性
 // 传法）/ notFoundTemplate（根 +404.marko，Page 作 body）/ user-pages.ts 的
-// mpLayout 包装（Page 作 body）；tests 的「三处一致」断言兜底——契约变更只改
+// mpPage 包装（Page 作 body）；tests 的「三处一致」断言兜底——契约变更只改
 // 这里，不允许三份各自漂移。
 //
 // 契约本体见 AGENTS-themes.md（site/nav/head/tree/style + i18n 扩展 lang/home/
 // languages）。**改本文件的 props/槽位 = 面向下游的契约变更**：changeset 必须单列
 // 「主题 Layout 契约」清单、发布公告照抄（docs/release.md 的公告纪律）——下游的
-// 自定义 theme / mpLayout 自定义壳要照着改。
+// 自定义 theme / mpPage 自定义壳要照着改。
 import { join, relative } from "node:path";
 import type { I18nSettings } from "./plugins.ts";
 
@@ -50,7 +50,7 @@ export function themeLayoutParts(
       layoutImport,
       prelude: [],
       // 单语言站的 <html lang>（config.lang）：site.json 仅在配置了 lang 时带 lang 键，
-      // 这里静态地透传（三个消费点——组 layout / 404 / mpLayout 用户页包装——一并覆盖）
+      // 这里静态地透传（三个消费点——组 layout / 404 / mpPage 用户页包装——一并覆盖）
       open: `<Layout site=site.site nav=site.nav head=site.head tree=site.tree style=site.style lang=site.lang${
         contentRef === "attr" ? " content=input.content" : ""
       }>`,

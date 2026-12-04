@@ -126,7 +126,7 @@ plugins: [builtAt()],
 | `routesGenerated(ctx, routes)` | After the route table is finalized: once per build, and in development whenever routes are regenerated | Data derived from the site's full list of routes — the `sitemap` plugin builds its URL set here |
 | `transformBody(body, entry, ctx)` | When an entry is rendered | Changing an entry's Markdown before it is parsed |
 | `pageData(entry, ctx)` | When an entry is rendered | Extra fields, merged into the entry's `data` |
-| `slots` | Once at startup | Names of the `mp-*` tags the plugin offers to themes, such as `["mp-search"]`. Markdown pages, the 404 page and custom pages that declare `mpLayout` render them |
+| `slots` | Once at startup | Names of the `mp-*` tags the plugin offers to themes, such as `["mp-search"]`. Markdown pages, the 404 page and custom pages that declare `mpPage` render them |
 | `entryTypes` | Once at startup | Teaching the content layer about file types other than Markdown |
 
 The hooks receive the same context:
