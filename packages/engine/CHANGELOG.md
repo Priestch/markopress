@@ -1,5 +1,39 @@
 # markopress
 
+## 0.7.0
+
+### Minor Changes
+
+- 525b2a1: `contentDir`: zero-config Markdown — declare no collections and `content/` just works
+
+  A site can now start from an empty config: when `collections` is not declared, markopress synthesizes a collection named `content` — a plain glob over `./content` (or the directory you name in `contentDir`) with no schema, so frontmatter is unvalidated. The minimal config is `export default defineMarkoPressConfig({});` plus Markdown files.
+
+  The rules (coexistence, not mutual exclusion):
+
+  - no `collections`, no `contentDir` → synthesized from `./content`
+  - `collections` declared, `contentDir` omitted → nothing synthesized — existing sites behave exactly as before
+  - both declared → they coexist: Markdown pages from the directory plus your collections (e.g. a CMS-fed one), no hand-written glob required
+  - the name `content` is reserved for the synthesized collection while `contentDir` is active; a hand-declared `collections.content` alongside it is a build error
+
+  The synthesized collection is ordinary: plugins and queries refer to it by name, generated types use `Record<string, unknown>`. To move to typed frontmatter, declare `collections.content` over the same directory with a schema — URLs, ids and module paths stay identical; only zod starts checking. Getting-started now teaches the zero-config form first (zod joins at the collections step).
+
+- f7198e5: `mpPage`: one page-level declaration for layout and title (mpLayout renamed, no compat layer)
+
+  Custom pages now declare engine options in a single object export instead of the 0.5.0 boolean/string export:
+
+  ```marko
+  export const mpPage = {
+    layout: true,                  // was: export const mpLayout = true
+    title: "About · Site",         // new: the page's <title>, post-build
+  };
+  ```
+
+  **Breaking:** `export const mpLayout = …` is no longer accepted — the build stops with a migration message pointing at the new form (a silent ignore would strip the page's shell without warning). Migrate by renaming: `mpLayout = true` → `mpPage = { layout: true }`; `mpLayout = "./shell.marko"` → `mpPage = { layout: "./shell.marko" }`.
+
+  **New — page titles (feedback I2):** `mpPage.title` flows through the theme's `titleTemplate` and is patched into the built HTML, the same pipeline as collection entries — until now a page wrapped in the theme shell could not declare its own `<title>` and showed the site name. Bare pages can declare a title too; in `pnpm dev` the title is still the site name (same as Markdown pages — check titles on the built output).
+
+  **Contract note — page declaration syntax (v1):** the object is read from the page's source at route generation (the page's code is never run), so it stays flat with literal values — keys `layout` / `title`, values `true` / `false` / quoted strings. Unknown keys, duplicate keys, nesting, variables, template literals or `let` stop the build naming the file. Exports starting with `mp` remain reserved for the engine.
+
 ## 0.6.2
 
 ### Patch Changes
