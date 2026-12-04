@@ -16,7 +16,7 @@ This page builds a working site from an empty directory. It takes about two minu
 ```sh
 mkdir my-site && cd my-site
 pnpm init
-pnpm add markopress zod
+pnpm add markopress
 mkdir -p content .markopress
 ```
 
@@ -44,26 +44,22 @@ Inside a monorepo, put these in the package that holds the site.
 Create `.markopress/config.ts`. It is the only file markopress reads for configuration:
 
 ```ts
-import { defineCollection, defineMarkoPressConfig, glob } from "markopress";
-import { z } from "zod";
+import { defineMarkoPressConfig } from "markopress";
 
-export default defineMarkoPressConfig({
-  collections: {
-    docs: defineCollection({
-      loader: glob({ pattern: "**/*.md", base: "./content" }),
-      schema: z.object({
-        title: z.string(),
-        description: z.string().optional(),
-      }),
-    }),
-  },
-});
+export default defineMarkoPressConfig({});
 ```
 
-- A **collection** is a set of entries that comes from one source. The `glob` loader here reads every `.md` file under `content/`.
-- The **schema** validates each entry's frontmatter. A page without a `title` fails the build, and the error names the file.
+That is a complete config. With no `collections` declared, every `.md` file under `content/` becomes a page of an implicit collection named `content`; the site name and the theme (the built-in `docs`) have defaults too. To keep Markdown somewhere else, point at it:
+
+```ts
+import { defineMarkoPressConfig } from "markopress";
+
+export default defineMarkoPressConfig({ contentDir: "./posts" });
+```
 
 Everything else — theme, images, plugins, languages — has a sensible default and can be added later. The full list is in [Configuration](/guide/configuration).
+
+When you outgrow the default — frontmatter validation, content from a CMS or structured data — declare [collections](/guide/configuration#collections) yourself; `pnpm add zod` comes with that step. Declaring a collection named `content` over the same directory takes over from the implicit one without changing a single URL, so the path from zero config to typed frontmatter loses nothing.
 
 ## 4. Write pages
 

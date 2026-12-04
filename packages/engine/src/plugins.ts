@@ -282,6 +282,17 @@ export interface MarkoPressConfig {
    */
   collections?: Record<string, unknown>;
   /**
+   * Markdown 零配置目录（D4 pages 模式的装配层落地）：合成名为 `content` 的集合
+   * （glob base = 本目录，无 schema——frontmatter 不校验）。合成规则：
+   *   · collections 未声明 ⇒ 自动合成（真零配置：theme 一行起站）；
+   *   · collections 声明了 ⇒ 本字段缺省不合成（现有站行为不变），显式声明则共存
+   *     ——「content/ 的 md + strapi 数据集合」不必手写 glob（决策 B）。
+   * 毕业路径：想要类型时手写**同名** collections.content 加 schema——URL/id/模块
+   * 路径零变化，frontmatter 从此过 zod。合成时集合名 `content` 被预留：同名手写
+   * = 两个事实源，fail fast。
+   */
+  contentDir?: string;
+  /**
    * 多语言（docs/i18n-design.md）：声明后每个 glob 集合按目录约定展开——默认语言读
    * base 根，其余语言读 base/<locale>/（URL 带 /<locale> 前缀）。i18n 声明经 config 文件
    * digest 进配置指纹：改 locales 即全量重建，零新增失效代码。

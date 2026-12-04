@@ -49,7 +49,10 @@ pnpm --filter markopress test  # All engine tests (content / markdown / search /
 
 ```
 .markopress/config.ts — the single user config: collections (loader + zod schema;
-  optional route.prefix decouples physical dir from URL) + theme{name,options}/
+  optional route.prefix decouples physical dir from URL; absent collections +
+  absent contentDir ⇒ a "content" collection is synthesized from ./content —
+  the zero-config path, D4 pages mode; name "content" is reserved while contentDir
+  is active) + theme{name,options}/
   markdown/plugins + head[] (site-level head entries) + i18n / images /
   dev.proxy / ssg.urls (the type reference = src/plugins.ts MarkoPressConfig)
   → engine/src/content.ts (ensureSynced singleton: load store/meta → sync →
