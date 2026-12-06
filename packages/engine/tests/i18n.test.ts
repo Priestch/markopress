@@ -393,7 +393,7 @@ describe("静态助手（i18n.js / page-nav.js）", () => {
 
 describe("内置三件的语言处理（只用 ctx.i18n + 集合名约定）", () => {
   const i18n = { defaultLocale: "en", locales: [{ code: "en" }, { code: "zh" }] };
-  const entry = { id: "a", slug: "a", data: { title: "A", date: "2026-01-02" } };
+  const entry = { id: "a", slug: "a", data: { title: "A", date: "2026-01-02" }, body: "a body" };
   /** 最小 PluginCtx 假体：docs（默认语言）+ docs@zh（展开集合） */
   function makeCtx() {
     const written: Record<string, unknown> = {};
