@@ -28,6 +28,15 @@ export interface SearchOptions {
   lang?: string;
   /** 逐键覆盖（叠加在 lang 选中的词典之上）；`empty` 里的 `{query}` 占位符替换为当前查询 */
   labels?: Partial<SearchLabels>;
+  /**
+   * 把 entry.data 的字段值纳入索引（data-only 集合的可搜面，反馈 C1）：集合名（按
+   * 基名命中 i18n 展开名）→ 点路径数组，如 { albums: ["tracks.name", "artist"] }。
+   * 点路径逐段下钻，途中遇数组摊平（tracks.name → 每首曲目一条）；叶子值只收
+   * string / number / boolean（对象、undefined 跳过）。**每个值一条文档**（不拼接）：
+   * text = 值、heading = 值（结果行显示「页面标题 · 值」，如「看见 · 动静」）、
+   * url = 条目页（无锚点）——搜歌名定位到专辑页正是这个形状
+   */
+  fields?: Record<string, string[]>;
 }
 
 /** <mp-search> 的 UI 文案面；`empty` 里的 `{query}` 占位符替换为当前查询 */
@@ -160,8 +169,44 @@ export function buildSearchDocs(
   return docs;
 }
 
+/**
+ * 点路径取 data 值（fields 选项的实现，纯函数）：逐段下钻，途中遇数组摊平后继续
+ * （tracks.name → 每首曲目一条）；叶子值只收 string / number / boolean（对象、
+ * undefined 跳过——不猜怎么拼）。路径里全部叶子值保序返回。导出供测试。
+ */
+export function fieldValues(data: Record<string, unknown>, fieldPath: string): string[] {
+  let current: unknown[] = [data];
+  for (const segment of fieldPath.split(".")) {
+    const next: unknown[] = [];
+    for (const value of current) {
+      if (Array.isArray(value)) {
+        // 摊平：数组每项各自下钻同一段（tracks.name → item.name）
+        next.push(...value.map((item) => (item && typeof item === "object" ? (item as Record<string, unknown>)[segment] : undefined)));
+      } else if (value && typeof value === "object") {
+        next.push((value as Record<string, unknown>)[segment]);
+      }
+    }
+    current = next;
+  }
+  // 叶子收集：类型枚举收值；**叶子本身是数组**（tags: ["x","y"]——路径没有更深的下钻段）
+  // 逐项摊平——与中段数组同语义（每值一条）
+  const out: string[] = [];
+  const collect = (value: unknown): void => {
+    if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
+      out.push(String(value));
+    } else if (Array.isArray(value)) {
+      for (const item of value) collect(item);
+    }
+  };
+  for (const value of current) collect(value);
+  return out;
+}
+
 export function search(options: SearchOptions = {}) {
   const titleField = options.titleField ?? "title";
+  // fields 选项按基名命中（与 collections 同语义）：fields.albums 对 i18n 展开名
+  // albums@zh 同样生效——文档按基名声明一次即可
+  const fieldsOf = new Map(Object.entries(options.fields ?? {}));
   // 文案 = lang 选中的内置词典 + labels 逐键覆盖（装配期定死 → staticData）
   const primary = options.lang?.split("-")[0].toLowerCase();
   const pack = SEARCH_LABEL_PACKS[primary ?? "zh"] ?? SEARCH_LABEL_PACKS.zh;
@@ -202,17 +247,40 @@ export function search(options: SearchOptions = {}) {
         if (url === null) return [];
         // 404 是站点 chrome 页不是内容——不进索引（与 rss/sitemap/侧边栏同哲学）
         if (url === "/404") return [];
-        const { segments } = await ctx.render(entry);
         const title =
           typeof entry.data[titleField] === "string"
             ? (entry.data[titleField] as string)
             : entry.slug || entry.id;
-        return buildSearchDocs(segments.map((segment) => segment.html).join("\n"), {
-          collection,
-          id: entry.id,
-          title,
-          url,
-        });
+        const base = { collection, id: entry.id, title, url };
+        // data-only 条目无 body 可渲染——跳过 ctx.render（0.4.0 起它对无 body 返回
+        // 空 segments 不抛错，但渲染是白费）；有 body 的走共享 digest 缓存
+        const docs = buildSearchDocs(
+          entry.body === undefined ? "" : (await ctx.render(entry)).segments.map((s) => s.html).join("\n"),
+          base,
+        );
+        // 标题级兜底（反馈 C1）：无正文条目的 buildSearchDocs 为 0 条——每条目至少
+        // 一条标题文档，让「动静」能搜到 /album/动静。有正文的条目首节 text 已含
+        // 标题（渲染 html 的 h1 进文本），不重复兜底
+        if (docs.length === 0) {
+          docs.push({ id: `${collection}/${entry.id}`, url, title, heading: "", path: [], text: title });
+        }
+        // fields 声明面（反馈 C1）：entry.data 的值进索引——data-only 条目的主可搜面。
+        // 每个值一条文档；基名命中（fields.albums 对展开名 albums@zh 同样生效）
+        const fieldPaths = fieldsOf.get(baseNameOf(collection, ctx.i18n)) ?? [];
+        for (const fieldPath of fieldPaths) {
+          let n = 0;
+          for (const value of fieldValues(entry.data, fieldPath)) {
+            docs.push({
+              id: `${collection}/${entry.id}#field:${fieldPath}:${n++}`,
+              url,
+              title,
+              heading: value,
+              path: [],
+              text: value,
+            });
+          }
+        }
+        return docs;
       };
 
       const discardPage = (pageKey: string) => {

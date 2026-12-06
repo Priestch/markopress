@@ -43,8 +43,8 @@ function makeCtx() {
       values: (name: string) =>
         name === "docs"
           ? [
-              { id: "a", slug: "a", data: { title: "A", date: "2026-01-02" } },
-              { id: "b", slug: "b", data: { title: "B", date: "2026-01-03" } },
+              { id: "a", slug: "a", data: { title: "A", date: "2026-01-02" }, body: "a body" },
+              { id: "b", slug: "b", data: { title: "B", date: "2026-01-03" }, body: "b body" },
             ]
           : [{ id: "42", slug: "v1", data: { title: "Changelog 条目" } }],
     },
@@ -85,8 +85,8 @@ function makeCtxWith404() {
     config: { collections: { docs: {} } },
     store: {
       values: () => [
-        { id: "index", slug: "index", data: { title: "Home" } },
-        { id: "404", slug: "404", data: { title: "Not Found" } },
+        { id: "index", slug: "index", data: { title: "Home" }, body: "home body" },
+        { id: "404", slug: "404", data: { title: "Not Found" }, body: "missing body" },
       ],
     },
     // 与 content.ts 的内联 urlOf 同式（route:false → null 那支这里用不到）
