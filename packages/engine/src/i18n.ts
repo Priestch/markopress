@@ -174,16 +174,32 @@ export const I18N_HELPER_SOURCE = `// 静态生成（markopress gen-routes）：
 // 推导语言（dev 真实请求与 SSG 逐 URL 渲染同一条代码路径）。
 import site from "./site.json"
 
+// 子路径部署（config.base）：$global.url.pathname 是完整路径（markopack 只在路由
+// 匹配处剥 base，invoke 收到的 url 未剥），语言推导前先剥。URL 对象的 pathname 是
+// 百分号编码形态（非 ASCII base 如 "/文档/" → "/%E6%96%87%E6%A1%A3/"），两种都试；
+// 无 base 站点零改写
+var BASE = site.base || "/"
+var WIRE_BASE = encodeURI(BASE)
+function stripBase(pathname) {
+  var p = String(pathname ?? "/")
+  if (BASE === "/") return p
+  if (p === BASE.slice(0, -1) || p === WIRE_BASE.slice(0, -1)) return "/"
+  if (p.startsWith(WIRE_BASE)) return p.slice(WIRE_BASE.length - 1)
+  if (p.startsWith(BASE)) return p.slice(BASE.length - 1)
+  return p
+}
+
 /** URL → locale code：首个路径段命中 locales 即该语言；无匹配（含未知前缀）= defaultLocale */
 export function localeOf(pathname) {
-  const first = String(pathname ?? "/").split("/")[1]
+  const first = stripBase(pathname).split("/")[1]
   return Object.hasOwn(site.locales, first) ? first : site.defaultLocale
 }
 
-/** 切换器数据（主题顶栏）：当前页在目标语言有配对 → 配对页；无配对 → 目标语言根 */
+/** 切换器数据（主题顶栏）：当前页在目标语言有配对 → 配对页；无配对 → 目标语言根。
+ *  输入是带 base 的完整 pathname；alternates 的值 / 语言根在 site.json 侧已带前缀 */
 export function switchTargets(pathname) {
   const current = localeOf(pathname)
-  const route = String(pathname ?? "/").replace(/\\/+$/, "") || "/"
+  const route = stripBase(pathname).replace(/\\/+$/, "") || "/"
   const paired = site.alternates[route]
   return Object.entries(site.locales).map(([code, locale]) => ({
     code,

@@ -50,8 +50,10 @@ export function themeLayoutParts(
       layoutImport,
       prelude: [],
       // 单语言站的 <html lang>（config.lang）：site.json 仅在配置了 lang 时带 lang 键，
-      // 这里静态地透传（三个消费点——组 layout / 404 / mpPage 用户页包装——一并覆盖）
-      open: `<Layout site=site.site nav=site.nav head=site.head tree=site.tree style=site.style lang=site.lang${
+      // 这里静态地透传（三个消费点——组 layout / 404 / mpPage 用户页包装——一并覆盖）。
+      // home = site.base（子路径部署时顶栏 logo 链接指挂载根；无 base 键回退 "/"，
+      // 与主题的 input.home ?? "/" 兜底同值——主题契约不变）
+      open: `<Layout site=site.site nav=site.nav head=site.head tree=site.tree style=site.style lang=site.lang home=(site.base || "/")${
         contentRef === "attr" ? " content=input.content" : ""
       }>`,
       close: `</Layout>`,

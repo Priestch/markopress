@@ -41,7 +41,7 @@ await prepare();
 process.env.MARKOPRESS_PHASE = "dev";
 
 // prepare 已装配；这里取 watchDirs（config 里 loader 声明的 base 目录）+ dev 关切（proxy）
-const { config: initialConfig, dev: devOptions } = await ensureSynced();
+const { config: initialConfig, dev: devOptions, base } = await ensureSynced();
 for (const collection of Object.values(initialConfig.collections)) {
   for (const dir of collection.loader.watchDirs ?? []) watchDirs.add(resolve(dir));
 }
@@ -54,6 +54,9 @@ await dev({
   root: ROOT,
   routesDir: ".markopress/routes",
   entry: "./.markopress/entry.ts",
+  // 子路径部署（config.base）：dev 服务器挂在 base 下（路由/静态/SSE 均剥前缀后
+  // 处理）——与 build 产物行为同形
+  ...(base !== "/" ? { base } : {}),
   adapter: staticAdapter(),
   rspack: mpRspack(),
   // 站点级 dev.proxy（config.dev 透传；Vite server.proxy 同形状——dev 期反代远端

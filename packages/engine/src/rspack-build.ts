@@ -33,6 +33,10 @@ await build({
   entry: "./.markopress/entry.ts",
   outputDir: "dist",
   mode: "production",
+  // 子路径部署（config.base）：markopack 侧管路由匹配剥前缀 / publicPath / 资产
+  // link 前缀 / 爬虫种子与产物写盘（adapter 经 buildEnd 的 config.base 拿到）。
+  // ssg.urls 保持剥 base 形态（adapter 自行前缀）
+  ...(synced.base !== "/" ? { base: synced.base } : {}),
   adapter: staticAdapter(adapterOptions),
   rspack: mpRspack(),
 });

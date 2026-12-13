@@ -68,6 +68,11 @@ export interface PluginCtx {
   store: MutableStore;
   config: ContentConfig;
   /**
+   * 站点 base（归一化形态，如 "/docs/"；未配置 = "/"）。插件产出 URL 的事实来源：
+   * urlOf 已带前缀（href 直用）；自己拼绝对 URL 时用 `site + base + path`。
+   */
+  base: string;
+  /**
    * 共享渲染实例（与页面渲染共用 digest 缓存——不得各建管线）。纯数据 entry（无 body）
    * 返回空 segments/headings（与页面模块同语义，src/entry-render.ts）；有 body 但没有
    * 渲染器的 contentType 才抛错
@@ -273,6 +278,18 @@ export function normalizeI18nConfig(config: I18nConfig | undefined): I18nSetting
 }
 
 export interface MarkoPressConfig {
+  /**
+   * 站点部署子路径（构建期，如 "/docs/"——GitHub Pages 项目站、内网子目录部署用）。
+   * 归一化为首尾带 "/" 的 pathname；完整 URL / 查询串 / hash 拒收（fail fast）。
+   * 影响面（全部 build 期烘焙，改动 config 即全量重建）：site.json 导航/侧边栏/
+   * prev-next/语言切换 href、head 条目与 theme options.css 的 href/src、图片管线
+   * `/_markopress/image/…`、markdown 站内链接、搜索结果、sitemap/rss 的绝对 URL、
+   * markopack 路由匹配与 dev/preview 挂载。边界：md 里裸 HTML 的 href/src 不改写
+   * （rehype 看不见 raw HTML，与既有管线一致——站内链接请用 md 语法）；head 条目
+   * 只改写 attrs 的 href/src（og:url 等绝对语义字段不动）；`assetPrefix`（CDN 资产
+   * 前缀）不在此暴露——head 直链的 public/ 文件不走 bundler，无法统一改写。
+   */
+  base?: string;
   /** 站点级 head 条目（与主题无关——换主题不丢统计/字体；经 site.json → 生成器 → 主题） */
   head?: Array<HeadEntry>;
   /**

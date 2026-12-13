@@ -28,6 +28,7 @@ export default defineMarkoPressConfig({
 |---|---|---|
 | `contentDir` | 零配置的 Markdown 目录 | 未声明 `collections` 时为 `./content` |
 | `collections` | 内容从哪里来，以及它的 schema | — |
+| `base` | 把站点部署在子路径下 | 站点根 `/` |
 | `lang` | 单语言站点的 `<html lang>` | 不输出 |
 | `i18n` | 额外的语言 | 单语言 |
 | `theme` | 用哪个主题及其选项 | 内置 `docs` 主题 |
@@ -57,6 +58,18 @@ export default defineMarkoPressConfig({
 - 两者都声明 —— 共存：目录里的 Markdown 页面加上你的集合，`contentDir` 和 CMS 喂的集合可以同在一个站点。合成集合的名字 `content` 被预留；`contentDir` 生效时再手写 `collections.content` 是构建错误。
 
 合成的集合就是普通集合：插件和查询按名字引用它（`search({ collections: ["content"] })`），生成的类型是 `Record<string, unknown>`。想要 frontmatter 校验时，自己接管这个名字——对同一目录声明 `collections.content` 并加上 schema。URL、id、模块路径全部不变，只是 frontmatter 从此经过 zod。这就是从零配置到带类型集合的完整路径。
+
+## `base`
+
+```ts
+base: "/docs/",
+```
+
+把整个站点部署在子路径下——GitHub Pages 项目站（`user.github.io/repo/`）、内网挂载、共享主机。它是构建期的 pathname，归一化为首尾都带 `/`（`"docs"` 和 `"/docs"` 都表示 `/docs/`）；完整 URL、查询串和 hash 会在启动时报错拒绝。
+
+设置了 `base` 后，站点发出的所有内部 URL 都在构建期改写：导航与侧边栏链接、prev/next、语言切换、head 条目与主题 `css` 文件、图片管线产物、Markdown 站内链接、搜索结果，以及 sitemap/RSS/robots 的绝对 URL（`site` 保持纯 origin 不变）。产物保持挂载根形态——`dist/server/public/` 直接映射到子路径——dev 服务器和 `markopress preview` 也在同一前缀下服务，每条命令的行为都和部署一致。改 `base` 即全量重建（它随配置指纹一起生效）。
+
+边界：Markdown 里裸 HTML 不改写（站内链接请用 Markdown 语法——与标题/锚点的规则一致）；head 条目只改写 `href`/`src` 属性（`og:url` 这类绝对语义的 `content` 保持原样）；CDN 资产前缀不在本选项范围——head 直链的文件不经过 bundler。
 
 ## `collections`
 

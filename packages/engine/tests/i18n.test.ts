@@ -190,8 +190,8 @@ describe("projectPage + buildSiteData（分语言建树）", () => {
   const mirror = [en("index", "Home"), en("guide/index", "Guide"), en("guide/intro", "Intro"), zh("index", "首页"), zh("guide/index", "指南"), zh("guide/intro", "简介")];
   const withGap = [...mirror, en("changelog", "Changelog")];
   const names = ["docs", "docs@zh"];
-  const build = (pages: Array<PageProjection>, i18n?: I18nSettings, theme: ThemeOptions = {}, userPages?: Array<{ rel: string; route: string }>, lang?: string) =>
-    buildSiteData({ pages, collectionNames: names, theme, head: [], ...(lang ? { lang } : {}), ...(i18n ? { i18n, userPages } : {}) });
+  const build = (pages: Array<PageProjection>, i18n?: I18nSettings, theme: ThemeOptions = {}, userPages?: Array<{ rel: string; route: string }>, lang?: string, base?: string) =>
+    buildSiteData({ pages, collectionNames: names, theme, head: [], ...(lang ? { lang } : {}), ...(base ? { base } : {}), ...(i18n ? { i18n, userPages } : {}) });
   /** 结构形状（不看标题/链接）：分语言的树必须同形 */
   const shape = (nodes: Array<SidebarNode>): unknown =>
     nodes.map((node) => (node.type === "page" ? "page" : ["group", shape((node as { children: Array<SidebarNode> }).children)]));
@@ -272,6 +272,49 @@ describe("projectPage + buildSiteData（分语言建树）", () => {
     expect(data.alternates!["/showcase"]).toEqual({ en: "/showcase", zh: "/zh/showcase" });
     expect(data.locales!.zh.flat).toHaveLength(3);
   });
+
+  it("子路径 base：键只出现在子路径站点（site 后），缺省站点形状不变", () => {
+    const pages = [plain("index", "Home")];
+    expect("base" in build(pages, undefined, {}, undefined, undefined, "/")).toBe(false);
+    expect(Object.keys(build(pages, undefined, {}, undefined, undefined, "/docs/"))).toEqual([
+      "site", "base", "style", "nav", "head", "tree", "flat",
+    ]);
+  });
+
+  it("子路径 base：单语言 tree/flat/nav/head 全部 href 带前缀；外部 URL 不动", () => {
+    const data = buildSiteData({
+      pages: [plain("index", "Home"), plain("guide/intro", "Intro")],
+      collectionNames: names,
+      head: [
+        { tag: "link", attrs: { rel: "stylesheet", href: "/landing.css" } },
+        { tag: "meta", attrs: { property: "og:image", content: "https://cdn.example.com/og.png" } },
+      ],
+      theme: {
+        nav: [{ href: "/guide", label: "Guide" }, { href: "https://github.com/x", label: "GitHub" }],
+      },
+      base: "/docs/",
+    });
+    expect(data.base).toBe("/docs/");
+    expect(hrefs(data.flat)).toEqual(["/docs/", "/docs/guide/intro"]);
+    expect(data.nav).toEqual([{ href: "/docs/guide", label: "Guide" }, { href: "https://github.com/x", label: "GitHub" }]);
+    expect(data.head[0]?.attrs).toMatchObject({ href: "/docs/landing.css" });
+    expect(data.head[1]?.attrs).toMatchObject({ content: "https://cdn.example.com/og.png" });
+  });
+
+  it("子路径 base + i18n：语言根/树/alternates 值带前缀；alternates 键保持 app 相对（剥 base 查表）", () => {
+    const data = build(mirror, settings, {}, undefined, undefined, "/docs/");
+    expect(data.locales!.en.root).toBe("/docs/");
+    expect(data.locales!.zh.root).toBe("/docs/zh");
+    expect(hrefs(data.locales!.zh.flat)).toEqual(["/docs/zh", "/docs/zh/guide", "/docs/zh/guide/intro"]);
+    expect(data.alternates).toEqual({
+      "/": { en: "/docs/", zh: "/docs/zh" },
+      "/zh": { en: "/docs/", zh: "/docs/zh" },
+      "/guide": { en: "/docs/guide", zh: "/docs/zh/guide" },
+      "/zh/guide": { en: "/docs/guide", zh: "/docs/zh/guide" },
+      "/guide/intro": { en: "/docs/guide/intro", zh: "/docs/zh/guide/intro" },
+      "/zh/guide/intro": { en: "/docs/guide/intro", zh: "/docs/zh/guide/intro" },
+    });
+  });
 });
 
 describe("配对表 / 用户页语言", () => {
@@ -302,11 +345,11 @@ describe("生成模板（i18n 分支 / 单语言原形）", () => {
     const layout = layoutTemplate(theme, [], undefined);
     expect(layout).not.toContain("i18n.js");
     expect(layout).toContain(
-      `<Layout site=site.site nav=site.nav head=site.head tree=site.tree style=site.style lang=site.lang content=input.content>`,
+      `<Layout site=site.site nav=site.nav head=site.head tree=site.tree style=site.style lang=site.lang home=(site.base || "/") content=input.content>`,
     );
     expect(pageTemplate(theme, "docs", "intro", "/intro")).toContain(`nav=neighbors("/intro") flat=site.flat`);
     expect(notFoundTemplate(theme, "docs")).toContain(
-      `<Layout site=site.site nav=site.nav head=site.head tree=site.tree style=site.style lang=site.lang>`,
+      `<Layout site=site.site nav=site.nav head=site.head tree=site.tree style=site.style lang=site.lang home=(site.base || "/")>`,
     );
   });
 

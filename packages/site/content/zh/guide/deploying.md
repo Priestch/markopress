@@ -25,7 +25,16 @@ dist/server/public/
 
 每个页面是一个 HTML 文件，内容已经在里面。内部链接使用干净 URL——`/guide/markdown`，而不是 `/guide/markdown.html`——所以主机要把干净 URL 映射到文件。`static/` 和 `_markopress/` 下的文件按内容命名，可以长时间缓存。站点 `public/` 里的内容也会被复制到产物根目录。
 
-站点从域名的根路径提供。本版本没有 `https://example.com/docs/` 这样的子路径设置。
+缺省情况下站点从域名的根路径提供。要部署在 `https://example.com/docs/` 这样的子路径下，在配置里设置 `base`——所有内部 URL 随之改写到 `/docs/` 下，产物直接映射到挂载点：
+
+```ts
+export default defineMarkoPressConfig({
+  base: "/docs/", // 例如 GitHub Pages 项目站：<name>.github.io/<repo>/
+  // …
+});
+```
+
+dev、build 和 preview 都跟随这个前缀，本地命令的行为与部署一致。哪些内容会被改写、边界在哪，见[配置参考里的 `base`](/zh/guide/configuration)。
 
 ## 预览
 
@@ -75,7 +84,7 @@ done
 touch .nojekyll
 ```
 
-产物从仓库的 `main` 分支或某个 `gh-pages` 分支提供；由于站点必须位于域名根路径，这适用于用户站点（`<name>.github.io`）或自定义域名，不适用于 `/<repository>/` 下的项目站点。
+产物从仓库的 `main` 分支或某个 `gh-pages` 分支提供。位于域名根路径时，这适用于用户站点（`<name>.github.io`）或自定义域名。要在 `/<repository>/` 下的项目站点部署，在配置里设置 `base: "/<repository>/"`——产物随即映射到仓库子路径，sitemap/RSS/robots 的绝对 URL 也会跟随。
 
 ## 缓存头
 

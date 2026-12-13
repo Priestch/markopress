@@ -26,6 +26,7 @@ import remarkGfm from "remark-gfm";
 import remarkParse from "remark-parse";
 import { unified } from "unified";
 import { ROOT } from "./paths.ts";
+import { withBase } from "./site-base.ts";
 import type { MixedSegment } from "./segments.ts";
 import type { ImagesMarkdownDefaults, ImagesSettings } from "./plugins.ts";
 
@@ -578,7 +579,9 @@ async function resolveTag(
     outName = basename(sourcePath);
   }
   const outDir = join(OUTPUT_DIR, contentDigest.slice(0, 8));
-  const urlFor = (name: string): string => encodeURI(`${OUTPUT_URL_PREFIX}/${contentDigest.slice(0, 8)}/${name}`);
+  // withBase：子路径部署时产物 URL 带 base 前缀（渲染期经 site-settings.json 读取，
+  // 磁盘产物路径 OUTPUT_DIR 不动——内容寻址目录与 base 无关，改 base 零拷贝）
+  const urlFor = (name: string): string => withBase(encodeURI(`${OUTPUT_URL_PREFIX}/${contentDigest.slice(0, 8)}/${name}`));
   const alt = attrs.alt ?? "";
   const titleAttr = attrs.title ? ` title="${escapeHtml(attrs.title)}"` : "";
   // 原图链接包装（#11，gatsby-remark-images 缺省行为）：href = 管线拷贝的原图
