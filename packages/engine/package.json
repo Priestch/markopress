@@ -1,6 +1,6 @@
 {
   "name": "markopress",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "type": "module",
   "description": "基于 Marko 6 的内容框架引擎：md 即页面，dev/build/preview 一命令；内置 rss/sitemap/search 三件（VitePress/Astro 形态）",
   "license": "MIT",
@@ -64,8 +64,9 @@
   "dependencies": {
     "@marko/compiler": "5.43.6",
     "@marko/runtime-tags": "6.4.16",
-    "@markopack/adapter-static": "^0.6.2",
-    "@markopack/rspack": "^0.6.2",
+    "@markopack/adapter-static": "^0.7.1",
+    "@markopack/core": "^0.7.1",
+    "@markopack/rspack": "^0.7.1",
     "@rspack/core": "2.2.9",
     "@shikijs/rehype": "^4.5.0",
     "devalue": "^5.0.0",

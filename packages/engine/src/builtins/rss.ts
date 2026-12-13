@@ -59,6 +59,8 @@ interface RssCtx {
   setData(name: string, value: unknown): Promise<void>;
   /** 多语言设置（未声明 i18n = undefined） */
   i18n?: LocaleSettingsLike;
+  /** 站点 base（归一化；"/" = 未配置）——urlOf 的返回值已带此前缀 */
+  base: string;
 }
 
 function toIso(value: unknown): string | undefined {
@@ -94,8 +96,9 @@ export function rss(options: RssOptions): PluginHooks {
           const path = ctx.urlOf(collection, entry.id);
           // route:false 的集合无 per-entry URL——订阅项点了没地方去，跳过
           if (path === null) continue;
-          // 404 是站点 chrome 页不是内容——不进 feed（与 sitemap/侧边栏同哲学）
-          if (path === "/404") continue;
+          // 404 是站点 chrome 页不是内容——不进 feed（与 sitemap/侧边栏同哲学）。
+          // 按 entry id 判（urlOf 已带 base 前缀，比 path 免疫前缀）
+          if (entry.id === "404") continue;
           const date = toIso(entry.data[dateField]);
           items.push({
             title: typeof entry.data.title === "string" ? entry.data.title : entry.slug || entry.id,
@@ -115,6 +118,8 @@ export function rss(options: RssOptions): PluginHooks {
       );
       await ctx.setData("rss", {
         site: options.site,
+        // 子路径部署：channel link = 站点首页（site + base）；无 base 站点载荷不变
+        ...(ctx.base && ctx.base !== "/" ? { base: ctx.base } : {}),
         title: options.title ?? options.site,
         description: options.description ?? "",
         items: limited,

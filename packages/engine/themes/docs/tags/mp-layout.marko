@@ -393,9 +393,13 @@ import MpSidebar from "./mp-sidebar.marko";
       })
 
       // 侧边栏 active：SSG 下布局不感知当前路由（每页共用同一布局融合产物），
-      // 客户端按 pathname 标注；纯视觉态，无功能依赖，闪一下可接受
+      // 客户端按 pathname 标注；纯视觉态，无功能依赖，闪一下可接受。
+      // 子路径部署：根 index 的 href 是 base 形态（"/docs/"，canonical 重定向目标），
+      // location.pathname 可能是剥掉尾斜杠的 "/docs"——两种都试
       var path = location.pathname.replace(/\/+$/, "") || "/"
-      var active = document.querySelector('.mp-sidebar a[href="' + path + '"]')
+      var active =
+        document.querySelector('.mp-sidebar a[href="' + path + '"]') ||
+        document.querySelector('.mp-sidebar a[href="' + path + '/"]')
       if (active) {
         active.classList.add("active")
         active.setAttribute("aria-current", "page")

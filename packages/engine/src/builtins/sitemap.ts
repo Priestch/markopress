@@ -12,6 +12,7 @@
 // write-if-changed 吸收。
 import { existsSync } from "node:fs";
 import { join } from "node:path";
+import { prependBase } from "@markopack/core/utils/base";
 import { ROOT } from "../paths.ts";
 
 export interface SitemapOptions {
@@ -34,6 +35,8 @@ interface PluginHooks {
 
 interface SitemapCtx {
   setData(name: string, value: unknown): Promise<void>;
+  /** 站点 base（归一化；"/" = 未配置）——PluginCtx 的结构化最小面 */
+  base: string;
 }
 
 export function sitemap(options: SitemapOptions): PluginHooks {
@@ -62,7 +65,14 @@ export function sitemap(options: SitemapOptions): PluginHooks {
         // chrome 页（与侧边栏/prev-next 的既有排除同哲学）
         .filter((path) => !path.includes("$") && path !== "/404");
       urls.sort();
-      await ctx.setData("sitemap", { site: options.site, urls });
+      // 子路径部署：条目带 base（sitemap-handler 侧 site + url 拼绝对 URL）；
+      // base 另存一份供 robots-handler 拼 sitemap 指针。无 base 站点载荷不变
+      const based = ctx.base && ctx.base !== "/" ? urls.map((url) => prependBase(url, ctx.base)) : urls;
+      await ctx.setData("sitemap", {
+        site: options.site,
+        urls: based,
+        ...(ctx.base && ctx.base !== "/" ? { base: ctx.base } : {}),
+      });
     },
   };
 }

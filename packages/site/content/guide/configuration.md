@@ -28,6 +28,7 @@ export default defineMarkoPressConfig({
 |---|---|---|
 | `contentDir` | the zero-config Markdown directory | `./content` when `collections` is not declared |
 | `collections` | where content comes from and its schema | — |
+| `base` | deploy the site under a subpath | site root `/` |
 | `lang` | `<html lang>` on single-language sites | not emitted |
 | `i18n` | additional languages | single language |
 | `theme` | which theme and its options | built-in `docs` theme |
@@ -57,6 +58,18 @@ The rules:
 - Both declared — they coexist: Markdown pages from the directory plus your collections, so `contentDir` and a collection fed by a CMS can live in one site. The name `content` is reserved for the synthesized collection; declaring your own `collections.content` while `contentDir` is active is a build error.
 
 The synthesized collection is ordinary: plugins and queries refer to it by name (`search({ collections: ["content"] })`), and its generated types use `Record<string, unknown>`. When you want frontmatter validation, take over the name yourself — declare `collections.content` with the same directory and add a schema. URLs, ids and module paths stay identical; frontmatter just starts passing through zod. That is the whole path from zero config to typed collections.
+
+## `base`
+
+```ts
+base: "/docs/",
+```
+
+Deploys the whole site under a subpath — GitHub Pages project sites (`user.github.io/repo/`), intranet mounts, shared hosts. It is a build-time pathname, normalized to start and end with `/` (`"docs"` and `"/docs"` both mean `/docs/`); full URLs, queries and hashes are rejected at startup.
+
+With `base` set, every internal URL the site emits is rewritten at build time: navigation and sidebar links, prev/next, language switcher, head entries and theme `css` files, image pipeline output, Markdown site-internal links, search results, and the sitemap/RSS/robots absolute URLs (`site` stays the bare origin). The build output stays mount-root-shaped — `dist/server/public/` maps directly onto the subpath — and the dev server and `markopress preview` serve under the same prefix, so every command behaves like the deployment. Changing `base` is a full rebuild (it travels with the config digest).
+
+Boundaries: raw HTML inside Markdown is not rewritten (use Markdown link syntax — same as the heading/anchor rule), only `href`/`src` attributes of head entries are prefixed (absolute `content` values like `og:url` stay yours), and a CDN asset prefix is out of scope here — files linked from `head` never go through the bundler.
 
 ## `collections`
 

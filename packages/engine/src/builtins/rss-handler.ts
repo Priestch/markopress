@@ -4,6 +4,8 @@ import data from "virtual:mp/plugin/rss";
 
 interface RssData {
   site: string;
+  /** 归一化站点 base（"/" = 未配置，载荷里不带键）：channel link 指向站点首页（site + base） */
+  base?: string;
   title: string;
   description: string;
   items: Array<{ title: string; path: string; date?: string; description?: string }>;
@@ -27,15 +29,17 @@ function rfc822(iso: string): string {
 }
 
 export function GET(): Response {
-  const { site, title, description, items } = data as RssData;
+  const { site, base, title, description, items } = data as RssData;
   const dates = items.map((item) => (item.date ? new Date(item.date).getTime() : 0));
   const lastBuild = Math.max(0, ...dates);
+  // channel link = 站点首页（子路径站点 = site + base，去尾斜杠；无 base 逐字节不变）
+  const channelLink = base && base !== "/" ? `${site}${base.slice(0, -1)}` : site;
   const xml = [
     '<?xml version="1.0" encoding="UTF-8"?>',
     '<rss version="2.0">',
     "  <channel>",
     `    <title>${escapeXml(title)}</title>`,
-    `    <link>${escapeXml(site)}</link>`,
+    `    <link>${escapeXml(channelLink)}</link>`,
     `    <description>${escapeXml(description)}</description>`,
     ...(lastBuild > 0
       ? [`    <lastBuildDate>${rfc822(new Date(lastBuild).toISOString())}</lastBuildDate>`]
