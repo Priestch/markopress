@@ -1,0 +1,328 @@
+/*
+ * 官网首页落地页与站点品牌覆写样式（theme.options.css → head <link>）。
+ *
+ * 2×2 决策矩阵（结构 × 气质）：
+ *   - docs-teal    ：保留侧边栏 · 纯白底 + 过 AA 线的青绿（实用文档站）
+ *   - editorial    ：保留侧边栏 · 暖纸墨蓝 + 衬线展示字（文档布局 + 独立品牌感）
+ *   - landing-warm ：去侧边栏官网 · 暖纸墨蓝衬线 + 宽幅 Hero + 01–06 编号三列卡片
+ *   - landing-blue ：去侧边栏官网 · 纯白科技蓝 + 宽幅 Hero + 01–06 编号三列卡片
+ *
+ * 特异性说明：本文件在编译 CSS 之前加载，且 mp-content-styles 含
+ * html[data-theme="dark"] .mp-container（0,2,1），故容器覆写使用 html[data-theme]，
+ * 预设令牌使用 html:root[data-style=...] 以稳定胜出。
+ */
+
+/* ── 1. 文档实用派：docs-teal（修正原 docusaurus 亮色 4.32:1 对比度至 >5.3:1）── */
+html:root[data-style="docs-teal"] {
+  --mp-accent: hsl(167, 72%, 28%);
+  --mp-bg: #ffffff;
+  --mp-bg-soft: #f7f8fa;
+  --mp-fg: #373a3c;
+  --mp-fg-muted: #5e6268;
+  --mp-border: #dadde1;
+  --mp-radius: 4px;
+}
+html:root[data-style="docs-teal"][data-theme="dark"] {
+  --mp-accent: hsl(167, 58%, 56%);
+  --mp-bg: #18191a;
+  --mp-bg-soft: #202123;
+  --mp-fg: #e3e6e8;
+  --mp-fg-muted: #9aa0a6;
+  --mp-border: #3e4145;
+}
+html[data-style="docs-teal"] .mp-pagination a {
+  border: 1px solid var(--mp-border);
+  border-radius: var(--mp-radius);
+  padding: 10px 16px;
+}
+html[data-style="docs-teal"] .mp-pagination a:hover {
+  border-color: var(--mp-accent);
+  text-decoration: none;
+}
+
+/* ── 2. 暖纸墨蓝衬线色板（editorial 与 landing-warm 共用）── */
+html:root[data-style="editorial"],
+html:root[data-style="landing-warm"] {
+  --mp-bg: #f7f6f2;
+  --mp-bg-soft: #efede6;
+  --mp-fg: #1e2025;
+  --mp-fg-muted: #5a5e68;
+  --mp-border: #dcd7cc;
+  --mp-accent: #1b365d;
+  --mp-radius: 8px;
+  --mp-serif: Georgia, "Times New Roman", "Songti SC", "Noto Serif CJK SC", serif;
+}
+html:root[data-style="editorial"][data-theme="dark"],
+html:root[data-style="landing-warm"][data-theme="dark"] {
+  --mp-bg: #14161a;
+  --mp-bg-soft: #1c1f25;
+  --mp-fg: #eae7df;
+  --mp-fg-muted: #9ea3ad;
+  --mp-border: #2e333c;
+  --mp-accent: #96b3e2;
+}
+html[data-style="editorial"] .mp-hero h1,
+html[data-style="editorial"] .mp-doc-title,
+html[data-style="editorial"] .mp-doc h2,
+html[data-style="landing-warm"] .mp-hero h1,
+html[data-style="landing-warm"] .mp-doc-title,
+html[data-style="landing-warm"] .mp-doc h2 {
+  font-family: var(--mp-serif);
+  font-weight: 600;
+  letter-spacing: -0.015em;
+}
+html[data-style="editorial"][data-theme="light"] .mp-doc pre.shiki,
+html[data-style="landing-warm"][data-theme="light"] .mp-doc pre.shiki {
+  background: #fbfaf7;
+}
+html[data-style="editorial"] .mp-pagination a,
+html[data-style="landing-warm"] .mp-pagination a {
+  border: 1px solid var(--mp-border);
+  border-radius: var(--mp-radius);
+  padding: 10px 16px;
+}
+html[data-style="editorial"] .mp-pagination a:hover,
+html[data-style="landing-warm"] .mp-pagination a:hover {
+  border-color: var(--mp-accent);
+  text-decoration: none;
+}
+
+/* ── 3. 纯白科技蓝色板（landing-blue）── */
+html:root[data-style="landing-blue"] {
+  --mp-accent: hsl(234, 86%, 54%);
+  --mp-bg: #ffffff;
+  --mp-bg-soft: #f3f5f8;
+  --mp-fg: #1c1f26;
+  --mp-fg-muted: #555964;
+  --mp-border: #dbe0e6;
+  --mp-radius: 10px;
+}
+html:root[data-style="landing-blue"][data-theme="dark"] {
+  --mp-accent: hsl(224, 100%, 68%);
+  --mp-bg: #0f1015;
+  --mp-bg-soft: #171923;
+  --mp-fg: #eceef4;
+  --mp-fg-muted: #9ca0ae;
+  --mp-border: #2b2e3b;
+}
+
+/* ── 4. 通用落地页壳层：隐藏正文字页题与右栏 TOC，让 Hero 真正居中 ── */
+.mp-page:has(.mp-hero) {
+  grid-template-columns: minmax(0, 1fr);
+  max-width: 880px;
+  padding-top: 20px;
+}
+.mp-page:has(.mp-hero) .mp-doc-title,
+.mp-page:has(.mp-hero) .mp-toc {
+  display: none;
+}
+
+/* ── Hero 基础结构（所有预设共用）── */
+html[data-theme] .mp-container.mp-hero {
+  border-left: none;
+  background: transparent;
+  padding: 44px 0 8px;
+  margin: 0;
+  border-radius: 0;
+  text-align: center;
+}
+.mp-hero > p:first-child {
+  margin: 0 0 16px;
+  color: var(--mp-accent);
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.mp-hero h1 {
+  margin: 0 0 18px;
+  font-size: clamp(34px, 5vw, 52px);
+  font-weight: 700;
+  line-height: 1.12;
+  letter-spacing: -0.025em;
+  color: var(--mp-fg);
+  text-wrap: balance;
+}
+.mp-hero h1 + p {
+  max-width: 56ch;
+  margin: 0 auto 28px;
+  font-size: 17.5px;
+  line-height: 1.65;
+  color: var(--mp-fg-muted);
+  text-wrap: balance;
+}
+
+/* CTA 行 */
+.mp-hero > p:last-child {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px 12px;
+  margin: 0;
+}
+.mp-hero > p:last-child a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 10px 22px;
+  margin: 0;
+  border: 1px solid var(--mp-border);
+  border-radius: 999px;
+  font-weight: 600;
+  font-size: 15px;
+  color: var(--mp-fg);
+  background: var(--mp-bg-soft);
+  text-decoration: none;
+  transition: opacity 0.15s, border-color 0.15s;
+}
+.mp-hero > p:last-child a:hover {
+  border-color: var(--mp-accent);
+}
+.mp-hero > p:last-child a:first-of-type {
+  background: var(--mp-accent);
+  border-color: var(--mp-accent);
+  color: var(--mp-bg);
+}
+.mp-hero > p:last-child a:first-of-type:hover {
+  opacity: 0.88;
+}
+
+/* ── 特性卡基础结构 ── */
+html[data-theme] .mp-container.mp-features {
+  border-left: none;
+  background: transparent;
+  padding: 28px 0 8px;
+  margin: 24px 0 8px;
+  border-radius: 0;
+}
+.mp-features ul {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.mp-features li {
+  margin: 0;
+  padding: 18px 20px;
+  border: 1px solid var(--mp-border);
+  border-radius: var(--mp-radius);
+  background: var(--mp-bg-soft);
+  font-size: 14px;
+  line-height: 1.65;
+  color: var(--mp-fg-muted);
+}
+.mp-features li > strong {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 15px;
+  color: var(--mp-fg);
+}
+
+/* ── 5. 真·官网落地页布局（landing-*：去桌面侧边栏 + 宽幅 Hero + 01–06 编号三列卡片）── */
+@media (min-width: 961px) {
+  html[data-style^="landing-"] body:has(.mp-hero) .mp-sidebar {
+    display: none;
+  }
+}
+html[data-style^="landing-"] .mp-page:has(.mp-hero) {
+  max-width: 1080px;
+  padding: 24px 28px 80px;
+}
+html[data-style^="landing-"][data-theme] .mp-container.mp-hero {
+  padding: 64px 0 28px;
+}
+html[data-style^="landing-"] .mp-hero > p:first-child {
+  display: inline-block;
+  padding: 4px 14px;
+  margin-bottom: 22px;
+  border: 1px solid var(--mp-border);
+  border-radius: 999px;
+  background: var(--mp-bg-soft);
+  font-size: 12px;
+  letter-spacing: 0.06em;
+}
+html[data-style^="landing-"] .mp-hero h1 {
+  font-size: clamp(38px, 5.4vw, 60px);
+  line-height: 1.08;
+  max-width: 18ch;
+  margin: 0 auto 20px;
+}
+html[data-style^="landing-"] .mp-hero h1 + p {
+  font-size: 18.5px;
+  max-width: 52ch;
+  margin: 0 auto 32px;
+}
+html[data-style^="landing-"][data-theme] .mp-container.mp-features {
+  margin: 28px 0 44px;
+  padding: 36px 0 0;
+  border-top: 1px solid var(--mp-border);
+}
+html[data-style^="landing-"] .mp-features ul {
+  grid-template-columns: repeat(3, 1fr);
+  gap: 16px;
+  counter-reset: mp-feat;
+}
+html[data-style^="landing-"] .mp-features li {
+  counter-increment: mp-feat;
+  padding: 20px 22px;
+}
+html[data-style^="landing-"] .mp-features li::before {
+  content: "0" counter(mp-feat);
+  display: block;
+  margin-bottom: 10px;
+  font-family: var(--mp-font-mono);
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  color: var(--mp-accent);
+}
+/* Hero 与三列卡片占满 1080px 舞台，下面的文档说明收窄回 760px 舒适行宽 */
+html[data-style^="landing-"] .mp-page:has(.mp-hero) .mp-doc > :not(.mp-container) {
+  max-width: 760px;
+  margin-left: auto;
+  margin-right: auto;
+}
+@media (max-width: 900px) {
+  html[data-style^="landing-"] .mp-features ul {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+/* ── 6. 正文细节与无障碍焦点环 ── */
+html .mp-doc pre.shiki {
+  border: 1px solid var(--mp-border);
+}
+.mp-doc :not(pre) > code {
+  background: var(--mp-bg-soft);
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 0.875em;
+}
+.mp-features li :not(pre) > code {
+  background: var(--mp-bg);
+  border: 1px solid var(--mp-border);
+}
+.mp-topbar a:focus-visible,
+.mp-topbar button:focus-visible,
+.mp-sidebar a:focus-visible,
+.mp-doc a:focus-visible {
+  outline: 2px solid var(--mp-accent);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+.mp-hero > p:last-child a:focus-visible {
+  border-radius: 999px;
+}
+
+@media (max-width: 720px) {
+  html[data-theme] .mp-container.mp-hero,
+  html[data-style^="landing-"][data-theme] .mp-container.mp-hero {
+    padding-top: 32px;
+  }
+  .mp-features ul,
+  html[data-style^="landing-"] .mp-features ul {
+    grid-template-columns: 1fr;
+  }
+}

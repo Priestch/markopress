@@ -4,17 +4,30 @@ order: 0
 description: markopress is a Markdown-driven content framework built on Marko 6 — Markdown files become pages, collections are typed, and dev, build and preview are one command each.
 ---
 
-markopress turns a folder of Markdown into a static site. Each `.md` file becomes a route; the sidebar, prev/next links, table of contents, search index, RSS feed and sitemap are all derived from the same files. Pages are rendered to HTML at build time with [Marko 6](https://markojs.com), so readers get real markup and only the components that are actually interactive ship browser code.
+:::hero
+**Marko 6 · docs & content sites**
 
-## What you get
+# Markdown files in, a static site out
 
-- **Markdown as the content model** — GitHub-flavored Markdown, syntax highlighting with a light/dark pair, `:::tip` containers, heading anchors and a table of contents. remark and rehype plugins plug in when you need more.
-- **Typed collections** — every entry is validated against a zod schema. A typo in frontmatter fails the build and names the file.
-- **Components in prose** — write a Marko component and use it directly inside Markdown. It is server-rendered and resumed in the browser, with no hydration boilerplate.
-- **An image pipeline** — `<mp-image>` builds responsive AVIF/WebP variants, placeholders and `srcset` for local images and for remote images you authorize.
-- **The parts that usually take an afternoon** — RSS, sitemap and `robots.txt`, local full-text search that works for Chinese as well as Latin text, dark mode, `<head>` entries, `<html lang>`, a 404 page.
-- **Multi-language sites** — one build produces every language, each with its own URLs, sidebar and search entries.
-- **Two themes, or your own** — a `docs` theme and a `blog` theme ship in the package; an external theme is just a package that provides two tags.
+Typed collections, components in prose and zero-JS pages — dev, build and preview are one command each. This website is itself a markopress site.
+
+[Get started](/getting-started) [View on GitHub](https://github.com/Priestch/markopress)
+:::
+
+:::features
+- **Markdown as the content model**
+  GitHub-flavored Markdown, light/dark syntax highlighting, `:::tip` containers, heading anchors, a table of contents. remark and rehype plugins plug in when you need more.
+- **Typed collections**
+  Every entry is validated against a zod schema. A typo in frontmatter fails the build and names the file.
+- **Components in prose**
+  Write a Marko component and use it directly inside Markdown. It is server-rendered and resumed in the browser, with no hydration boilerplate.
+- **An image pipeline**
+  Responsive AVIF/WebP variants, placeholders and `srcset` from one tag, for local images and for remote images you authorize.
+- **The afternoon parts included**
+  RSS, sitemap and `robots.txt`, local full-text search that works for Chinese as well as Latin text, dark mode, a 404 page.
+- **Multi-language, one build**
+  Every locale with its own URLs, sidebar and search entries. Two themes ship in the package, or bring your own.
+:::
 
 ## A site in three steps
 

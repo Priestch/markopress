@@ -38,6 +38,8 @@ export default defineMarkoPressConfig({
       titleTemplate: "%s · markopress",
       // 风格预设（纯样式）：default | vitepress | starlight | nextra | docusaurus
       style: "docusaurus",
+      // 站点自有样式（public/ 下，head link 直链）：首页落地页 hero/特性卡
+      css: "public/landing.css",
       sidebar: { collections: ["docs"] },
     },
   },
