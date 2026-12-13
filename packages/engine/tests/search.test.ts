@@ -5,7 +5,7 @@ import MiniSearch from "minisearch";
 import type { DataEntry } from "../src/content/index.ts";
 import type { MarkdownRenderer } from "../src/markdown/index.ts";
 import { renderEntry } from "../src/entry-render.ts";
-import { buildSearchDocs, htmlToText, search } from "../src/builtins/search.ts";
+import { buildSearchDocs, fieldValues, htmlToText, search } from "../src/builtins/search.ts";
 import { SEARCH_OPTIONS, tokenize, type SearchDoc } from "../src/builtins/search-options.ts";
 
 describe("htmlToText", () => {
@@ -233,7 +233,8 @@ describe("search() plugin", () => {
     expect(written).toHaveLength(1);
     expect(written[0].name).toBe("search");
     const payload = written[0].value as { index: { documentCount: number } };
-    expect(payload.index.documentCount).toBe(1); // 只有 a 的一节；meta 无正文、不进索引
+    // C1 修复后（0.7.1）：a 的一节 + meta 的标题兜底——data-only 条目也进索引
+    expect(payload.index.documentCount).toBe(2);
   });
 
   it("全量轮中途失败不留半成品索引：之后的增量轮重走全量，而不是只加被改的页", async () => {
@@ -270,5 +271,105 @@ describe("search() plugin", () => {
     await plugin.contentSynced(ctx, editA);
     expect(written).toHaveLength(1);
     expect(documentCount(written[0].value)).toBe(3);
+  });
+
+  // —— C1 修复(2026-12-06):标题兜底 + fields 声明面 ——
+  it("body-less entry yields one title doc (fallback) — no render call", async () => {
+    const { ctx, values, written } = makeCtx();
+    let rendered = 0;
+    ctx.render = async () => {
+      rendered++;
+      return { segments: [] };
+    };
+    values.docs = [{ id: "dongjing", slug: "dongjing", data: { title: "动静" } }];
+    const plugin = search({ collections: ["docs"] });
+    await plugin.contentSynced(ctx, undefined);
+    expect(rendered).toBe(0); // 期望 #1：无 body 不走 ctx.render
+    const payload = written.find((w) => w.name === "search")!.value as {
+      index: { documentCount: number };
+    };
+    expect(payload.index.documentCount).toBe(1); // 0.5.1 时为 0——C1 的原始症状
+    // 搜标题能命中，结果链到条目页（0.5.1 时 documentCount: 0，搜什么都空）
+    const client = MiniSearch.loadJSON<SearchDoc>(JSON.stringify(payload.index), SEARCH_OPTIONS);
+    const [hit] = client.search("动静");
+    expect(hit).toMatchObject({ id: "docs/dongjing", url: "/dongjing", title: "动静" });
+  });
+
+  it("fields: one doc per value, heading carries the value, base-name hits i18n expansions", async () => {
+    const { ctx, values, written } = makeCtx();
+    ctx.config = { collections: { albums: {}, "albums@zh": {} } };
+    values.albums = [
+      {
+        id: "kanjian",
+        slug: "kanjian",
+        data: { title: "看见", tracks: [{ name: "动静" }, { name: "看见" }], artist: "李志" },
+      },
+    ];
+    values["albums@zh"] = [{ id: "nj2015", slug: "nj2015", data: { title: "看见·南京", tracks: [{ name: "天空之门" }] } }];
+    const plugin = search({ collections: ["albums", "albums@zh"], fields: { albums: ["tracks.name", "artist"] } });
+    // 基名命中依赖 i18n 语义（albums@zh → albums）——同 i18n.test.ts 的既有模式补上
+    const i18n = { defaultLocale: "en", locales: [{ code: "en" }, { code: "zh" }] };
+    await plugin.contentSynced({ ...ctx, i18n }, undefined);
+    const payload = written.find((w) => w.name === "search")!.value as {
+      index: { documentCount: number };
+    };
+    // 标题兜底 ×2 + albums 的 3 个字段值 + 展开名经基名命中的 1 个
+    expect(payload.index.documentCount).toBe(6);
+    const client = MiniSearch.loadJSON<SearchDoc>(JSON.stringify(payload.index), SEARCH_OPTIONS);
+    const idsOf = (query: string) => client.search(query).map((r) => r.id);
+    // 搜专辑标题「看见」→ 标题兜底文档命中（data-only 条目的标题可搜面）
+    expect(idsOf("看见")).toContain("albums/kanjian");
+    // 搜歌名「动静」→ 字段文档命中（每值一条）；heading 带值（结果行「看见 · 动静」）、url 链专辑页
+    const song = client.search("动静").find((r) => r.id.endsWith("tracks.name:0"))!;
+    expect(song).toMatchObject({ url: "/kanjian", title: "看见", heading: "动静" });
+    // 搜艺人
+    expect(idsOf("李志")).toContain("albums/kanjian#field:artist:0");
+    // 展开名经基名命中 fields.albums——zh 的歌名也可搜，链到 /zh 页
+    const zh = client.search("天空之门")[0]!;
+    expect(zh.id).toBe("albums@zh/nj2015#field:tracks.name:0");
+    expect(zh).toMatchObject({ url: "/nj2015", title: "看见·南京" });
+  });
+
+  it("body + fields coexist: sections from the render plus field docs", async () => {
+    const { ctx, values, written } = makeCtx();
+    values.docs = [
+      { id: "a", slug: "a", data: { title: "Alpha", tags: ["x", "y"] }, body: "alpha body", title: "Alpha", contentType: "text/markdown" },
+    ];
+    const plugin = search({ collections: ["docs"], fields: { docs: ["tags"] } });
+    await plugin.contentSynced(ctx, undefined);
+    const payload = written.find((w) => w.name === "search")!.value as {
+      index: { documentCount: number };
+    };
+    expect(payload.index.documentCount).toBe(3); // 正文 1 节 + tags 两条字段文档
+    const client = MiniSearch.loadJSON<SearchDoc>(JSON.stringify(payload.index), SEARCH_OPTIONS);
+    expect(client.search("alpha").map((r) => r.id)).toContain("docs/a#s"); // 正文节照旧（makeCtx 的 h2 id="s" ⇒ 锚 id）
+    expect(client.search("x").map((r) => r.id)).toContain("docs/a#field:tags:0");
+    expect(client.search("y").map((r) => r.id)).toContain("docs/a#field:tags:1");
+  });
+});
+
+describe("fieldValues (fields 选项的点路径取值,纯函数)", () => {
+  it("descends dot-paths, flattens arrays, keeps only string/number/boolean leaves", () => {
+    const data = {
+      artist: "李志",
+      year: 2015,
+      tracks: [{ name: "动静", len: 301 }, { name: "看见", len: 245 }],
+      cover: { url: "https://x/c.png" },
+      empty: [],
+      nil: undefined,
+      tags: ["现场", "录音室"],
+    };
+    expect(fieldValues(data, "artist")).toEqual(["李志"]);
+    expect(fieldValues(data, "year")).toEqual(["2015"]);
+    expect(fieldValues(data, "tracks.name")).toEqual(["动静", "看见"]);
+    expect(fieldValues(data, "cover.url")).toEqual(["https://x/c.png"]);
+    expect(fieldValues(data, "empty")).toEqual([]);
+    expect(fieldValues(data, "missing")).toEqual([]);
+    expect(fieldValues(data, "tracks.len")).toEqual(["301", "245"]);
+    // 对象叶子不收（不猜拼接）、undefined 不收
+    expect(fieldValues(data, "cover")).toEqual([]);
+    expect(fieldValues(data, "nil")).toEqual([]);
+    // 叶子本身是字符串数组（tags: ["x","y"]——无下钻段）逐项摊平
+    expect(fieldValues(data, "tags")).toEqual(["现场", "录音室"]);
   });
 });

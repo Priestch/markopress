@@ -47,10 +47,22 @@ Items are sorted by date, newest first; entries without a date come last. An ite
 |---|---|---|
 | `collections` | all collections | The collections to index |
 | `titleField` | `"title"` | The frontmatter field used as a page's title |
+| `fields` | — | Data fields to index: collection name → dot paths into `entry.data` |
 | `lang` | `"zh"` | Language of the interface strings: `en` or `zh` |
 | `labels` | — | Replacements for individual interface strings, on top of `lang` |
 
 The index is built whenever content syncs and ships with the site. A query runs entirely in the browser; there is no search service behind it. Pages are indexed section by section, so a result names the heading it was found under. Matching is fuzzy and prefix-based, and Chinese text is indexed character by character, so a query needs no spaces. On a multi-language site the one index covers every language.
+
+Entries without a body — data-only collections fed by a custom loader — are searchable too: each gets one document from its title, and `fields` makes structured data searchable. Dot paths descend into `entry.data`, flattening arrays along the way; each value becomes its own document whose heading carries the value, so a result reads "page title · value" and links to the entry's page:
+
+```ts
+search({
+  collections: ["albums"],
+  fields: { albums: ["tracks.name", "year", "publisher"] },
+});
+```
+
+Searching a track name lands on its album's page — the shape that made this feature worth building.
 
 `labels` replaces single strings:
 
