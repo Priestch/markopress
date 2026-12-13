@@ -25,7 +25,16 @@ dist/server/public/
 
 Every page is one HTML file with its content already inside. Internal links use clean URLs — `/guide/markdown`, not `/guide/markdown.html` — so the host has to map a clean URL to its file. The files under `static/` and `_markopress/` are named after their content and can be cached for a long time. Whatever the site keeps in `public/` is copied to the root of the output as well.
 
-The site is served from the root of its domain. There is no setting for a sub-path such as `https://example.com/docs/` in this version.
+By default the site is served from the root of its domain. To deploy under a sub-path such as `https://example.com/docs/`, set `base` in the config — every internal URL is then rewritten to live under `/docs/`, and the output maps directly onto the mount:
+
+```ts
+export default defineMarkoPressConfig({
+  base: "/docs/", // e.g. a GitHub Pages project site: <name>.github.io/<repo>/
+  // …
+});
+```
+
+Dev, build and preview all follow the prefix, so local commands behave like the deployment. See [`base` in the configuration reference](/guide/configuration) for what gets rewritten and where the boundaries are.
 
 ## Previewing
 
@@ -75,7 +84,7 @@ done
 touch .nojekyll
 ```
 
-The result is served from the repository's `main` branch or a `gh-pages` branch; since the site must live at the root of a domain, this works for a user site (`<name>.github.io`) or with a custom domain, not for a project site under `/<repository>/`.
+The result is served from the repository's `main` branch or a `gh-pages` branch. At the root of a domain this works for a user site (`<name>.github.io`) or with a custom domain. For a project site under `/<repository>/`, set `base: "/<repository>/"` in the config — the output then maps onto the repository subpath, and the sitemap/RSS/robots absolute URLs follow it.
 
 ## Cache headers
 

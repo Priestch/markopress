@@ -8,7 +8,7 @@
  */
 import type { BundledTheme } from 'shiki'
 import rehypeShiki from '@shikijs/rehype'
-import type { Root, RootContent } from 'hast'
+import type { Element, Root, RootContent } from 'hast'
 import type { PluggableList } from 'unified'
 import remarkDirective from 'remark-directive'
 import remarkGfm from 'remark-gfm'
@@ -17,6 +17,7 @@ import remarkRehype from 'remark-rehype'
 import rehypeSlug from 'rehype-slug'
 import rehypeStringify from 'rehype-stringify'
 import { unified } from 'unified'
+import { withBase } from '../site-base.ts'
 
 /** 本期唯一段型；component 段是未来的门 */
 export interface MarkdownSegment {
@@ -191,6 +192,40 @@ function rehypeCollectHeadings() {
 	}
 }
 
+/**
+ * rehype 插件：站内链接/资产前缀（子路径部署 config.base）。根路径的 href/src/
+ * srcset 经 withBase 带上站点 base（渲染期读 site-settings.json，base = "/" 零改写）。
+ * 只覆盖 rehype 可见的节点：md 语法写的链接、图片管线未接管的 <img>；裸 HTML
+ * （allowDangerousHtml 透传）不可见——内嵌链接请用 md 语法，与 heading 收集同边界。
+ */
+function rehypeBaseUrl() {
+	const walk = (node: RootContent | Root) => {
+		if ('children' in node && Array.isArray(node.children)) {
+			for (const child of node.children) walk(child)
+		}
+		if (node.type !== 'element') return
+		const props = (node as Element).properties ?? {}
+		if (typeof props.href === 'string') props.href = withBase(props.href)
+		if (typeof props.src === 'string') props.src = withBase(props.src)
+		if (typeof props.srcset === 'string') {
+			// "url 描述符, url 描述符"——逐段前缀，保留描述符（宽度/密度）
+			props.srcset = props.srcset
+				.split(',')
+				.map((part) => {
+					const trimmed = part.trim()
+					if (!trimmed) return ''
+					const gap = trimmed.search(/\s/)
+					const url = gap < 0 ? trimmed : trimmed.slice(0, gap)
+					const descriptor = gap < 0 ? '' : trimmed.slice(gap)
+					return withBase(url) + descriptor
+				})
+				.filter(Boolean)
+				.join(', ')
+		}
+	}
+	return (tree: Root) => walk(tree)
+}
+
 export interface MarkdownRenderer {
 	render(input: RenderInput): Promise<RenderedMarkdown>
 	/** 命中缓存的次数（测试/观测用） */
@@ -235,6 +270,7 @@ export function createMarkdownRenderer(
 				: [],
 		)
 		.use(options.rehypePlugins ?? [])
+		.use(rehypeBaseUrl)
 		.use(rehypeCollectHeadings)
 		.use(rehypeStringify, { allowDangerousHtml: true })
 

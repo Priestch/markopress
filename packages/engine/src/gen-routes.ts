@@ -23,6 +23,7 @@
 // i18n（docs/i18n-design.md §4.3）：路由/文件名经既有 routeIdFor/pageFileFor 自动出语言前缀，
 // 生成器主循环零特殊分支；分语言建树在 buildSiteData——一棵树只装一种语言的页面。
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { prependBase } from "@markopack/core/utils/base";
 import { dirname, join, relative } from "node:path";
 import type { CollectionConfig, DataEntry } from "./content/index.ts";
 import { ensureSynced } from "./content.ts";
@@ -311,6 +312,12 @@ export function pruneGeneratedTree(
  *  每种语言各有一棵树（§4.3） */
 export interface SiteData {
   site: string;
+  /**
+   * 站点 base（config.base 归一化，"/docs/" 形态）。仅子路径站点带这个键——
+   * 无 base 站点 site.json 逐字节不变（与 lang 键同款纪律）。i18n 助手剥
+   * $global.url.pathname、单语言布局的顶栏 home 链接读它
+   */
+  base?: string;
   /** <html lang>（config.lang）。仅单语言站且配置了才有这个键——布局静态地写 lang=site.lang */
   lang?: string;
   style: ThemeOptions["style"];
@@ -353,6 +360,8 @@ export function buildSiteData(input: {
   collectionNames: Array<string>;
   theme: ThemeOptions;
   head: Array<HeadEntry>;
+  /** 站点 base（归一化；缺省 "/"）——本函数是 site.json 全部 URL 字段的前缀单一出口 */
+  base?: string;
   /** 单语言站的 <html lang>（config.lang）；声明 i18n 时调用方不传（每页 lang = locale code） */
   lang?: string;
   i18n?: I18nSettings;
@@ -360,20 +369,42 @@ export function buildSiteData(input: {
   userPages?: Array<{ rel: string; route: string }>;
 }): SiteData {
   const { pages, theme, head, i18n } = input;
+  const siteBase = input.base ?? "/";
+  // 站内根路径前缀（单一语义）：只动根路径（"/x"），外部 URL / 协议相对 / 锚点 /
+  // 相对路径原样；base = "/" 时零改写。query/fragment 经 prependBase 拼接保留在尾部
+  const prefix = (href: string): string =>
+    siteBase === "/" || !href.startsWith("/") || href.startsWith("//")
+      ? href
+      : prependBase(href, siteBase);
   const members = new Set(theme.sidebar?.collections ?? input.collectionNames);
   const inSidebar = (p: PageProjection) => p.id !== "404" && (members.has(p.collection) || members.has(p.base));
   const sidebarFor = (of: Array<PageProjection>) =>
-    buildSidebar(sidebarEntries(of.filter(inSidebar)), { sortBy: theme.sidebar?.sortBy });
+    buildSidebar(
+      // route 在此统一带前缀——tree/flat/分组入口/首页链接全部由此派生（结构按 id
+      // 不受影响，侧边栏跟内容目录的既有语义保持）
+      sidebarEntries(of.filter(inSidebar)).map((e) => ({ ...e, route: prefix(e.route) })),
+      { sortBy: theme.sidebar?.sortBy },
+    );
   const site = theme.site ?? "markopress";
   const base = {
     site,
+    // 键只在子路径站点出现：无 base 站点 site.json 逐字节不变（与 lang 键同款纪律）
+    ...(siteBase !== "/" ? { base: siteBase } : {}),
     // 键只在单语言站配置了 lang 时出现：没配的站点 site.json 逐字节不变；i18n 站每页
     // lang = locale code（locales[<code>].lang），顶层不出 lang
     ...(!i18n && input.lang ? { lang: input.lang } : {}),
     style: theme.style ?? "default",
-    nav: theme.nav ?? [],
-    // 站点级 head 条目（config.head；与主题无关的站点关切搭此便车进布局）
-    head,
+    // 顶栏导航（theme-blog 等无侧边栏主题用）：href 是站点根路径，统一带前缀
+    nav: (theme.nav ?? []).map((item) => ({ ...item, href: prefix(item.href) })),
+    // 站点级 head 条目（config.head + theme options.css 的 link）：attrs 的 href/src
+    // 是站点根路径的带前缀；其余属性（og: content 等绝对语义字段）不动
+    head: head.map((entry) => {
+      if (!entry.attrs) return entry;
+      const attrs = { ...entry.attrs };
+      if (typeof attrs.href === "string") attrs.href = prefix(attrs.href);
+      if (typeof attrs.src === "string") attrs.src = prefix(attrs.src);
+      return { ...entry, attrs };
+    }),
   };
 
   if (!i18n) {
@@ -387,7 +418,8 @@ export function buildSiteData(input: {
     locales[code] = {
       lang: code,
       label,
-      root: code === i18n.defaultLocale ? "/" : `/${code}`,
+      // 着陆 URL 带前缀：默认语言 = base，其余 = base + /<code>
+      root: prefix(code === i18n.defaultLocale ? "/" : `/${code}`),
       site: siteOverride ?? site,
       tree: sidebar.tree,
       flat: sidebar.flat,
@@ -395,24 +427,40 @@ export function buildSiteData(input: {
   }
   const pairs: Array<AlternatePair> = pages
     .filter((p) => p.id !== "404")
+    // route 保持 app 相对形态——配对表的键从它派生（switchTargets 用剥掉 base 的
+    // pathname 查表）；href 前缀在下方 alternates 成表后统一加在值上
     .map((p) => ({ key: `collection:${p.base}/${p.id}`, locale: p.locale ?? i18n.defaultLocale, route: p.route }));
   for (const page of input.userPages ?? []) {
     const { locale, id } = userPageLocale(page.rel, i18n);
     pairs.push({ key: `page:${id}`, locale, route: page.route });
   }
   const defaultLocale = locales[i18n.defaultLocale];
+  const prefixAlternates = (
+    raw: Record<string, Record<string, string>>,
+    siteBase: string,
+  ): Record<string, Record<string, string>> => {
+    if (siteBase === "/") return raw;
+    const prefixed: Record<string, Record<string, string>> = {};
+    for (const [route, byLocale] of Object.entries(raw)) {
+      prefixed[route] = Object.fromEntries(
+        Object.entries(byLocale).map(([code, target]) => [code, prefix(target)]),
+      );
+    }
+    return prefixed;
+  };
   return {
     ...base,
     tree: defaultLocale.tree,
     flat: defaultLocale.flat,
     defaultLocale: i18n.defaultLocale,
     locales,
-    alternates: alternatesFor(pairs),
+    // 配对表成表后统一给**值**加 href 前缀（键保持 app 相对——switchTargets 查表用）
+    alternates: prefixAlternates(alternatesFor(pairs), siteBase),
   };
 }
 
 export async function generateRoutes(): Promise<GenerateResult> {
-  const { store, config, plugins, pluginCtx, theme, head, i18n, lang, collectionLocales } = await ensureSynced();
+  const { store, config, plugins, pluginCtx, theme, head, i18n, lang, collectionLocales, base } = await ensureSynced();
   mkdirSync(ROUTES_DIR, { recursive: true });
   // 树形（§4.2）：_content/ = 派生内容页 + 主题外壳；_pages/ = 用户页薄包装（镜像自管）
   const CONTENT_DIR = join(ROUTES_DIR, "_content");
@@ -455,6 +503,7 @@ export async function generateRoutes(): Promise<GenerateResult> {
     collectionNames: Object.keys(config.collections),
     theme: theme.options,
     head,
+    base,
     lang,
     ...(i18n ? { i18n, userPages } : {}),
   });

@@ -11,6 +11,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node
 import { createRequire } from "node:module";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { normalizeBase, prependBase } from "@markopack/core/utils/base";
 import {
   ContentSyncer,
   type CollectionConfig,
@@ -99,6 +100,8 @@ export interface SyncedContent {
   head: Array<HeadEntry>;
   /** dev 服务器关切（config.dev 透传；仅 rspack-dev 消费——dev.proxy 反代远端 API） */
   dev: MarkoPressConfig["dev"];
+  /** 站点 base（config.base 归一化；"/" = 未配置）——URL 烘焙与 markopack 接线的来源 */
+  base: string;
   /** 图片管线 v2 设置（config.images 归一化后透传；images.ts / content-modules 消费） */
   images: ImagesSettings;
   /** 多语言设置（config.i18n 归一化；undefined = 未声明——零配置路径） */
@@ -304,6 +307,17 @@ async function setup(): Promise<SyncedContent> {
   // 下游（SyncedContent.plugins / 注册面合并 / 槽位校验 / contentSynced）不再判空
   const plugins = merged.plugins ?? [];
   const pressConfig: MarkoPressConfig = { ...merged, collections: undefined, plugins };
+  // 站点 base（子路径部署）归一化：复用 markopack core 的校验语义（两层同规则，
+  // 不各漂各的），报错换 markopress 前缀。经 config 文件 digest 进配置指纹——
+  // 改 base 即 clearAll 全量重建（site.json/渲染产物里的 URL 全是 build 期烘焙）。
+  let base = "/";
+  if (pressConfig.base !== undefined) {
+    try {
+      base = normalizeBase(pressConfig.base);
+    } catch (error) {
+      throw new Error(`[markopress] config.base ${(error as Error).message.replace(/^\[markopack\]\s*/, "")}`);
+    }
+  }
   // 字面量密钥 fail fast（strapi-loader-design §7）——在一切网络/装载之前
   assertNoLiteralSecrets(CONFIG_FILE);
   writeConventions();
@@ -359,17 +373,22 @@ async function setup(): Promise<SyncedContent> {
   const pluginCtx: PluginCtx = {
     store,
     config,
+    // 归一化站点 base（"/docs/" 形态）：插件 URL 的事实来源（urlOf 已带前缀，
+    // 自拼绝对 URL 用 site + base + path）
+    base,
     // 纯数据 entry（无 body）= 没有渲染对象 ⇒ 空 segments/headings（与页面模块同语义）；
     // 有 body 但无渲染器仍 fail fast——判定只住 entry-render.ts 一处
     render: (entry) => renderEntry(entry, renderer),
     // urlOf = 三件内置（rss/sitemap/search）URL 的单一出口：route.prefix 在此拼前
     // （远端 loader 同样受益——prefix 是 config 层路由关切，与 loader 是谁无关）；
     // route: false 的集合返回 null——调用方跳过（无 URL 的聚合条目没有意义）；
-    // 404 不在此拦（entry 的 URL 是真实的）——rss/search 按消费方语义各自排除
+    // 404 不在此拦（entry 的 URL 是真实的）——rss/search 按消费方语义各自排除；
+    // 返回值带 base 前缀（href 直用；sitemap/rss 的绝对 URL = site + 返回值）
     urlOf: (collection, id) => {
       const route = config.collections[collection]?.route;
       if (route === false) return null;
-      return routeFor(routeIdFor(route?.prefix, id));
+      const url = routeFor(routeIdFor(route?.prefix, id));
+      return base === "/" ? url : prependBase(url, base);
     },
     // 兜底 ctx（无插件归属）：插件钩子走 pluginCtxFor 注入 owner；pageData/transformBody
     // 的 ctx 在 content-modules.ts 侧同样按插件包裹。直接调到这里的 setData = 归属未知。
@@ -396,11 +415,22 @@ async function setup(): Promise<SyncedContent> {
     writeFileSync(settingsFile, settingsJson);
   }
 
+  // 站点 base 落盘（write-if-changed）：渲染期消费者（images.ts / markdown 管线）经
+  // site-base.ts mtime 缓存读取，rspack-preview 也从此文件取（不拖 ensureSynced）。
+  // 机制与 images-settings.json 同款：config 变更 → resetSynced → setup 重写生效
+  const siteSettingsFile = join(ROOT, ".markopress", "site-settings.json");
+  const siteSettingsJson = `${JSON.stringify({ base }, null, 2)}\n`;
+  if (!existsSync(siteSettingsFile) || readFileSync(siteSettingsFile, "utf-8") !== siteSettingsJson) {
+    writeFileSync(siteSettingsFile, siteSettingsJson);
+  }
+
   return {
     store,
     meta,
     syncer,
     config,
+    /** 归一化站点 base（子路径部署；"/" = 未配置）——rspack 两路入口 / 生成器的 URL 烘焙来源 */
+    base,
     renderer,
     plugins,
     pluginCtx,
