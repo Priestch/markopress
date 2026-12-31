@@ -173,8 +173,11 @@ import { entries } from "virtual:mp/collection/changelog"
     vite 对照路径无需处理（vite SSR 默认 externalize node_modules）。
 - **并发去重**：resolveCache 存 promise（同键并发共享一次 sharp 工作）+ 远程 fetch 的
   in-flight/60s 新鲜度 memo（同 URL 密集渲染共享一次探测，失败即除名——恢复后免重启）。
-- **落盘顺序安全**：组件路径的 sharp 产物在 SSG 爬取渲染期写 `public/`，晚于编译、早于
-  adapter buildEnd 拷贝 public。dev 侧 markopack publicSirv 每请求惰性初始化，晚落盘可见。
+- **落盘顺序**：组件路径的 sharp 产物在 SSG 爬取渲染期写 `public/`，晚于编译、也晚于
+  adapter buildEnd 的 public 拷贝（拷贝在爬取**前**——2027-01-01 实测踩坑：冷构建时爬取期
+  产物全数缺席部署目录、构建仍报绿，第二次构建才齐；markopack PR #28 / adapter-static
+  ≥0.7.2 起爬取后追加一次 no-clobber 二次拷贝补齐，engine 钉 ^0.7.2）。dev 侧 markopack
+  publicSirv 每请求惰性初始化，晚落盘可见。
 - **digest 语义**：组件路径不进 store/entry digest（用户页渲染期解析，resolveCache 键控
   足够）；远程新鲜度按 §3 在消费时判定。
 - **失败分流（MARKOPRESS_PHASE 环境变量）**：rspack-dev / vite config 钩子置 `dev`、
